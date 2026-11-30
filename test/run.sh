@@ -1859,6 +1859,18 @@ tmux -L "$GUILD_TMUX_SOCKET" kill-window -t guild:qm
 "$GUILD" qm reset >/dev/null 2>&1; sleep 1
 is "qm reset with no tab opens one" "$(qmw)" "1"
 has "on a fresh conversation" "$(qmcmd)" "--session-id '$(cat "$GUILD_HOME/qm-session")'"
+# three heals at once (guild up run three times): one tab, not three
+tmux -L "$GUILD_TMUX_SOCKET" kill-window -t guild:qm
+"$GUILD" qm heal >/dev/null 2>&1 & "$GUILD" qm heal >/dev/null 2>&1 & "$GUILD" qm heal >/dev/null 2>&1 & wait; sleep 1
+is "three heals at once open one tab" "$(qmw)" "1"
+[ ! -d "$GUILD_HOME/.qm-heal.lock" ] && ok "and leave no lock behind" || bad "and leave no lock behind"
+# half-made qm tabs (only the menu, no quartermaster) are closed by the next heal
+tmux -L "$GUILD_TMUX_SOCKET" new-window -d -t guild -n qm "sleep 600"
+tmux -L "$GUILD_TMUX_SOCKET" new-window -d -t guild -n qm "sleep 600"
+is "the test made two half tabs" "$(qmw)" "3"
+"$GUILD" qm heal >/dev/null 2>&1
+is "heal closes the half tabs" "$(qmw)" "1"
+is "and keeps the one with the quartermaster" "$(tmux -L "$GUILD_TMUX_SOCKET" list-windows -t guild -F '#W #{window_panes}' | grep '^qm ' | cut -d' ' -f2)" "2"
 
 
 # ── side menus: one per window, never split from an empty id ─────────────────
