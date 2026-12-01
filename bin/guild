@@ -9,6 +9,13 @@ SESSION="guild"
 # Guild runs its own tmux server, so its config and keys never touch your normal tmux.
 SOCKET="${GUILD_TMUX_SOCKET:-guild}"
 tm() { tmux -L "$SOCKET" "$@"; }
+# Over SSH (a phone, Termius) LANG is often unset. Without a UTF-8 locale tmux prints the tab in
+# a '#{window_id}<TAB>#W' format as '_', so every tab lookup misses: guild up thought the
+# quartermaster was gone, opened another, and stopped before attaching. Claude's text needs UTF-8 too.
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+  *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) ;;
+  *) export LANG=en_US.UTF-8; [ -z "${LC_ALL:-}" ] || export LC_ALL=en_US.UTF-8 ;;
+esac
 QUESTS="$GUILD_HOME/quests"
 # Under ~/Workspace so new worktrees inherit Claude folder trust (no trust prompt per quest).
 WORKTREES="${GUILD_WORKTREES:-$HOME/Workspace/.guild-worktrees}"

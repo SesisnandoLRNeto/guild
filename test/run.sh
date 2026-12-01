@@ -1871,6 +1871,9 @@ is "the test made two half tabs" "$(qmw)" "3"
 "$GUILD" qm heal >/dev/null 2>&1
 is "heal closes the half tabs" "$(qmw)" "1"
 is "and keeps the one with the quartermaster" "$(tmux -L "$GUILD_TMUX_SOCKET" list-windows -t guild -F '#W #{window_panes}' | grep '^qm ' | cut -d' ' -f2)" "2"
+# over SSH (a phone) LANG is unset: tmux then prints a tab as "_", and every lookup missed
+env -u LANG -u LC_ALL -u LC_CTYPE "$GUILD" qm heal >/dev/null 2>&1
+is "with no locale, heal still sees the tab and opens none" "$(qmw)" "1"
 
 
 # ── side menus: one per window, never split from an empty id ─────────────────
