@@ -9,9 +9,9 @@
   the top of the file move, so every reader's byte cursor (guild wait, one per quartermaster)
   is shifted by exactly the bytes removed and nothing is replayed or missed. Readers that need
   history (log, retro, lessons, treasury, PR lookup) read the monthly files too: eventlog.lines().
-- closed quests: a closed quest's board links already 404, so its pages and pictures are dead
-  weight. Every board's HTML, screenshots, uploads and design folders are deleted the moment the
-  quest closes (and on every run, for the ones closed before this rule). The small files history
+- closed quests: a closed quest's board pages stay readable from the archive for KEEP_DAYS (30)
+  after it closed, so its war table links keep working. After that, every board's HTML,
+  screenshots, uploads and design folders are deleted (on each run). The small files history
   reads stay: meta, ledger, grade, status, brief, rules, the certificate, and each board's json
   (title, questions, your answer), so costs, grades and decisions keep working.
 - lore: prints how many lessons and vision lines are stale, the duplicates, and the tokens a quest
@@ -31,6 +31,7 @@ ARCHIVE_DIR = os.path.join(GUILD_HOME, "events")
 QUEST_ARCHIVE = os.path.join(GUILD_HOME, "quests", "_archive")
 STAMP = os.path.join(GUILD_HOME, ".tidy-at")
 EVENT_DAYS, EVERY_DAYS = 30, 30
+KEEP_DAYS = 30                                    # a closed quest's board pages outlive its close by this much
 DEAD_DIRS = ("shots", "design", "design-v2")      # whole folders a closed quest does not need
 
 
@@ -114,11 +115,22 @@ def purge_quest(q, dry=False):
     return freed
 
 
+def closed_on(q):
+    """When an archived quest closed, from its folder name (<slug>-YYYYmmddHHMMSS), or None."""
+    try:
+        return datetime.strptime(os.path.basename(q)[-14:], "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+
+
 def purge_quests(dry=False):
-    """Every closed quest: (quests touched, bytes freed)."""
+    """Every closed quest past KEEP_DAYS: (quests touched, bytes freed)."""
     touched, freed = [], 0
     for q in sorted(glob.glob(os.path.join(QUEST_ARCHIVE, "*"))):
         if not os.path.isdir(q):
+            continue
+        closed = closed_on(q)
+        if closed and datetime.now() - closed < timedelta(days=KEEP_DAYS):
             continue
         n = purge_quest(q, dry)
         if n:

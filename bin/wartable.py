@@ -11,6 +11,7 @@ Everything is local: 127.0.0.1 only, no network calls, no accounts.
 import base64
 import html as _html
 import datetime
+import glob
 import http.server
 import json
 import os
@@ -34,10 +35,30 @@ def now():
     return datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def board_dir(quest, board):
-    if not SAFE.match(quest) or not SAFE.match(board):
+CLOSED = "quest {} is closed: its boards are read-only"
+
+
+def quest_dir(quest, archived=False):
+    """The quest's folder. For reads (archived=True) a closed quest resolves to its newest archive."""
+    if not SAFE.match(quest):
         raise ValueError("bad name")
-    return os.path.join(QUESTS, quest, "boards", board)
+    live = os.path.join(QUESTS, quest)
+    if os.path.isdir(live) or not archived:
+        return live
+    found = sorted(glob.glob(os.path.join(QUESTS, "_archive", quest + "-" + "[0-9]" * 14)))
+    return found[-1] if found else live
+
+
+def board_dir(quest, board, archived=False):
+    if not SAFE.match(board):
+        raise ValueError("bad name")
+    return os.path.join(quest_dir(quest, archived), "boards", board)
+
+
+def live_quest(quest):
+    """Writes never go into an archive: a closed quest's boards are read-only."""
+    if not os.path.isdir(os.path.join(QUESTS, quest)):
+        raise ValueError(CLOSED.format(quest))
 
 
 def record(quest, state, note):
@@ -460,6 +481,7 @@ def waive_checklist(quest, answers):
 
 def answer_board(quest, board, payload):
     """Write the guildmaster's answer; the waiting adventurer picks it up with `guild board wait`."""
+    live_quest(quest)
     d = board_dir(quest, board)
     waived = ""
     if json.load(open(os.path.join(d, "board.json"))).get("wrapup"):
@@ -827,6 +849,7 @@ def alert_list(open_):
 def hold_board(quest, board, until, note=""):
     """Park a decision until a date. The adventurer stops waiting; the quartermaster brings it
     back on the date (guild wait emits held-due)."""
+    live_quest(quest)
     d = board_dir(quest, board)
     path = os.path.join(d, "board.json")
     meta = json.load(open(path))
@@ -1098,7 +1121,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not m:
                 return self.send(404, "not found")
             quest, board, rest = m.group(1), m.group(2), m.group(3)
-            d = board_dir(quest, board)
+            d = board_dir(quest, board, archived=True)
             if not os.path.isdir(d):
                 return self.send(404, "no such board")
             if rest in ("", "index.html"):
@@ -1215,6 +1238,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not m:
             return self.send(404, "not found")
         quest, board, action = m.group(1), m.group(2), m.group(3)
+        if not os.path.isdir(os.path.join(QUESTS, quest)):
+            return self.send(403, json.dumps({"error": CLOSED.format(quest)}), "application/json")
         d = board_dir(quest, board)
         length = int(self.headers.get("Content-Length", 0))
         payload = json.loads(self.rfile.read(length) or b"{}")
@@ -1306,6 +1331,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def render_shell(self, quest, board, d):
         meta = json.load(open(os.path.join(d, "board.json")))
+        closed = not os.path.isdir(os.path.join(QUESTS, quest))
         questions = []
         qpath = os.path.join(d, "decisions.json")
         if os.path.exists(qpath):
@@ -1316,11 +1342,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if quest_state(quest) not in ("done", "failed"):
                 questions, waiting = [], ("The adventurer has not reported done yet. Grading and the next "
                                           "step open here when the quest ends.")
+        if closed:                              # the quest is archived: show the board, never take an answer
+            questions, waiting = [], "This quest is closed: its boards are read-only. Its pages are kept for 30 days after close."
         shell = open(os.path.join(WEB, "shell.html")).read()
         qmeta = load_json_safe(os.path.join(QUESTS, quest, "meta.json")) or {}
         files_link = (f'<a class="hbtn" href="/q/{quest}/files"><i class="gi-icon gi-map" aria-hidden="true"></i>All the changes</a>'
                       if os.path.isdir(qmeta.get("worktree") or "") else "")
-        if meta.get("wrapup"):                    # the story of what was done, as a pixel-art reel
+        if meta.get("wrapup") and not closed:     # the story of what was done, as a pixel-art reel
             files_link += f'<a class="hbtn" href="/q/{quest}/reel"><i class="gi-icon gi-scroll" aria-hidden="true"></i>Watch the reel</a>'
         return (shell
                 .replace("{{TITLE}}", meta.get("title", board))

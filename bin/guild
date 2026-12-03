@@ -2070,9 +2070,7 @@ PY
   mkdir -p "$QUESTS/_archive"
   local dest="$QUESTS/_archive/$slug-$(date +%Y%m%d%H%M%S)"
   mv "$q" "$dest"
-  # Its board links 404 from here on, so the pages and pictures are dead weight: drop them now.
-  # The json stays (meta, ledger, grade, each board's title and your answer), so history holds.
-  python3 "$GUILD_REPO/bin/tidy.py" purge "$dest" >/dev/null 2>&1 || true
+  # Its board pages stay readable from the archive for 30 days; tidy deletes them after that.
   event "$slug" closed ""
   echo "closed $slug (branch $branch kept in $repo)"
 }

@@ -521,6 +521,29 @@ out=$(env -u GUILD_QUEST "$GUILD" board open 2>&1); code=$?
 is "board open with no quest starts the server and opens the docket" "$code $out" "0 http://127.0.0.1:$PORT/"
 is "and the docket answers" "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/)" "200"
 
+# ── boards of a closed quest ──────────────────────────────────────────────────
+section "boards of a closed quest"
+mkdir -p "$TMP/closedsrc" && printf '<!doctype html><meta charset=utf-8><h1>Closed wrap-up</h1><img src="shot.png">' > "$TMP/closedsrc/closed.html" && printf 'PNG' > "$TMP/closedsrc/shot.png"
+out=$(env -u GUILD_QUEST "$GUILD" board open --quest closedq --html "$TMP/closedsrc/closed.html" --assets --title "Closed wrap-up" --no-open 2>&1)
+cburl=$(echo "$out" | grep -o 'http://[^ ]*/b/closedq/[^ /]*/' | head -1)
+[ -n "$cburl" ] && ok "a board is open on a quest" || bad "a board is open on a quest" "$out"
+closeout=$("$GUILD" close closedq --force 2>&1)
+has "the quest closes" "$closeout" "closed closedq"
+is "its board URL answers after close" "$(curl -s -o /dev/null -w '%{http_code}' "$cburl")" "200"
+has "with its content" "$(curl -s "$cburl")" "Closed wrap-up"
+is "and its picture" "$(curl -s "${cburl}shot.png")" "PNG"
+has "it says it is read-only" "$(curl -s "$cburl")" "read-only"
+is "an answer to it is refused" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "${cburl}reply" -d '{"answers":{"x":"y"}}')" "403"
+[ -d "$GUILD_HOME/quests/closedq" ] && bad "a refused answer brings no live folder back" || ok "a refused answer brings no live folder back"
+ARC=$(ls -d "$GUILD_HOME/quests/_archive"/closedq-* | head -1)
+[ -z "$(find "$ARC" -name decision.json)" ] && ok "the archive is untouched by the refusal" || bad "the archive is untouched by the refusal"
+has "close keeps the board page for 30 days" "$(cat "$(find "$ARC" -name content.html | head -1)")" "Closed wrap-up"
+
+section "archived boards (python)"
+while IFS= read -r line; do
+  case "$line" in "ok "*) ok "${line#ok }" ;; "FAIL "*) bad "${line#FAIL }" ;; *) bad "archived boards test said: $line" ;; esac
+done < <(mkdir -p "$TMP/arch" && GUILD_HOME="$TMP/arch" python3 "$REPO/test/archived_boards_test.py" "$REPO" 2>&1)
+
 # ── jira watcher ──────────────────────────────────────────────────────────────
 section "jira watcher"
 export GUILD_JIRA_SITE="http://127.0.0.1:4898" JIRA_API_TOKEN="test-token" GUILD_NO_NOTIFY=1
