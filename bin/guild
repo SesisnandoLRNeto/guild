@@ -9,6 +9,13 @@ SESSION="guild"
 # Guild runs its own tmux server, so its config and keys never touch your normal tmux.
 SOCKET="${GUILD_TMUX_SOCKET:-guild}"
 tm() { tmux -L "$SOCKET" "$@"; }
+# Over SSH (a phone, Termius) LANG is often unset. Without a UTF-8 locale tmux prints the tab in
+# a '#{window_id}<TAB>#W' format as '_', so every tab lookup misses: guild up thought the
+# quartermaster was gone, opened another, and stopped before attaching. Claude's text needs UTF-8 too.
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+  *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) ;;
+  *) export LANG=en_US.UTF-8; [ -z "${LC_ALL:-}" ] || export LC_ALL=en_US.UTF-8 ;;
+esac
 QUESTS="$GUILD_HOME/quests"
 # Under ~/Workspace so new worktrees inherit Claude folder trust (no trust prompt per quest).
 WORKTREES="${GUILD_WORKTREES:-$HOME/Workspace/.guild-worktrees}"
@@ -334,20 +341,58 @@ qm_main_open() { # dir [first message]
   else
     menu=$(tm -f "$GUILD_REPO/config/guild.tmux.conf" new-session -d -s "$SESSION" -n qm -c "$dir" -P -F '#{pane_id}' "guild watch; exec \$SHELL")
   fi
+  # Split the new menu pane itself: "guild:qm" is ambiguous once a second qm tab exists, and a
+  # failed split left a tab with only the menu. If the split fails, the half-made tab goes.
   # If the stored session cannot be resumed (log gone), start a fresh one under a new id.
-  tm split-window -d -h -l 76% -t "$SESSION:qm" -c "$dir" \
-    "$qm $resume || { uuidgen | tr 'A-Z' 'a-z' > '$GUILD_HOME/qm-session'; $qm --session-id \"\$(cat '$GUILD_HOME/qm-session')\"; }; exec \$SHELL"
+  if ! tm split-window -d -h -l 76% -t "$menu" -c "$dir" \
+    "$qm $resume || { uuidgen | tr 'A-Z' 'a-z' > '$GUILD_HOME/qm-session'; $qm --session-id \"\$(cat '$GUILD_HOME/qm-session')\"; }; exec \$SHELL"; then
+    tm kill-pane -t "$menu" 2>/dev/null || true
+    die "could not open the quartermaster pane"
+  fi
   tm set-option -p -t "$menu" @guild_sidebar 1
 }
 
 # The guild session is up but the quartermaster's tab is gone (closed by hand, a crash): bring it
 # back in the same conversation. guild up and the war table (once a minute) call this.
+# Only a real "no qm tab" opens one: a tmux error (a slow or busy server) is not a missing tab.
+# One heal at a time (guild up run three times, plus the war table's check), and the tab is
+# looked up again once the lock is held. Extra qm tabs with no quartermaster pane are closed.
 qm_heal() { # [dir]
   tm has-session -t "$SESSION" 2>/dev/null || return 0
-  [ -n "$(window_by_name qm)" ] && return 0
-  qm_main_open "${1:-$HOME}"
+  local lock="$GUILD_HOME/.qm-heal.lock"
+  if ! mkdir "$lock" 2>/dev/null; then
+    # a lock older than two minutes is left over from a killed heal
+    [ -n "$(find "$lock" -maxdepth 0 -mmin +2 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null && mkdir "$lock" 2>/dev/null || return 0
+  fi
+  local rc=0
+  qm_heal_locked "${1:-$HOME}" || rc=$?
+  rmdir "$lock" 2>/dev/null || true
+  return $rc
+}
+
+qm_heal_locked() { # dir
+  local wins qms
+  wins=$(tm list-windows -t "$SESSION" -F '#{window_id}	#W	#{window_panes}' 2>/dev/null) || return 0
+  qms=$(awk -F'\t' '$2 == "qm"' <<< "$wins")
+  if [ -n "$qms" ]; then
+    qm_prune_extra "$qms"
+    return 0
+  fi
+  qm_main_open "$1"
   event quartermaster working "its tab was gone: reopened in the same conversation"
   echo "quartermaster tab reopened"
+}
+
+qm_prune_extra() { # "id<TAB>name<TAB>panes" lines of the qm tabs: keep one, close half-made ones
+  [ "$(wc -l <<< "$1" | tr -d ' ')" -gt 1 ] || return 0
+  local keep id panes
+  keep=$(awk -F'\t' '$3 > 1 {print $1; exit}' <<< "$1")
+  [ -n "$keep" ] || keep=$(head -1 <<< "$1" | cut -f1)
+  while IFS=$'\t' read -r id _ panes; do
+    [ "$id" = "$keep" ] && continue
+    [ "$panes" -gt 1 ] && continue          # a full second tab is someone's on purpose: leave it
+    tm kill-window -t "$id" 2>/dev/null && event quartermaster working "closed an extra qm tab with no quartermaster in it"
+  done <<< "$1"
 }
 
 qm_reset() { # name
