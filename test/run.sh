@@ -524,6 +524,7 @@ is "and the docket answers" "$(curl -s -o /dev/null -w '%{http_code}' http://127
 # ── boards of a closed quest ──────────────────────────────────────────────────
 section "boards of a closed quest"
 mkdir -p "$TMP/closedsrc" && printf '<!doctype html><meta charset=utf-8><h1>Closed wrap-up</h1><img src="shot.png">' > "$TMP/closedsrc/closed.html" && printf 'PNG' > "$TMP/closedsrc/shot.png"
+echo "x" | "$GUILD" quest closedq --repo "$REPO_A" --model sonnet >/dev/null 2>&1
 out=$(env -u GUILD_QUEST "$GUILD" board open --quest closedq --html "$TMP/closedsrc/closed.html" --assets --title "Closed wrap-up" --no-open 2>&1)
 cburl=$(echo "$out" | grep -o 'http://[^ ]*/b/closedq/[^ /]*/' | head -1)
 [ -n "$cburl" ] && ok "a board is open on a quest" || bad "a board is open on a quest" "$out"
