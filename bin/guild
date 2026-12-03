@@ -324,7 +324,24 @@ qm_open() { # name [dir]
 # resuming its conversation. Creates the session when there is none. With a message, it starts a
 # fresh conversation under the id in qm-session and says that message first.
 qm_main_open() { # dir [first message]
-  local dir="${1:-$HOME}" first="${2:-}" sid resume qm
+  local dir="${1:-$HOME}" first="${2:-}" menu
+  if tm has-session -t "$SESSION" 2>/dev/null; then
+    menu=$(tm new-window -d -b -t "$SESSION:^" -n qm -c "$dir" -P -F '#{pane_id}' "guild watch; exec \$SHELL")
+  else
+    menu=$(tm -f "$GUILD_REPO/config/guild.tmux.conf" new-session -d -s "$SESSION" -n qm -c "$dir" -P -F '#{pane_id}' "guild watch; exec \$SHELL")
+  fi
+  # A failed split left a tab with only the menu: the half-made tab goes.
+  if ! qm_fill_menu "$menu" "$dir" "$first"; then
+    tm kill-pane -t "$menu" 2>/dev/null || true
+    die "could not open the quartermaster pane"
+  fi
+}
+
+# Put the quartermaster's pane beside the menu pane $1. Split the menu pane itself: "guild:qm" is
+# ambiguous once a second qm tab exists. A stored session that cannot be resumed (log gone) starts
+# a fresh one under a new id. Returns 1 when the split fails.
+qm_fill_menu() { # menu-pane dir [first message]
+  local menu="$1" dir="${2:-$HOME}" first="${3:-}" sid resume qm
   if [ -n "$first" ]; then
     resume="--session-id '$(cat "$GUILD_HOME/qm-session")' '$first'"
   elif [ -s "$GUILD_HOME/qm-session" ]; then
@@ -335,20 +352,8 @@ qm_main_open() { # dir [first message]
     resume="--session-id '$sid'"
   fi
   qm="$(calm_env || true)GUILD_ROLE=qm GUILD_QM=qm claude --agent quartermaster --settings '$GUILD_HOME/qm-settings.json' -n quartermaster"
-  local menu                                   # the menu pane's id: pane numbers start at 0 or 1 by config
-  if tm has-session -t "$SESSION" 2>/dev/null; then
-    menu=$(tm new-window -d -b -t "$SESSION:^" -n qm -c "$dir" -P -F '#{pane_id}' "guild watch; exec \$SHELL")
-  else
-    menu=$(tm -f "$GUILD_REPO/config/guild.tmux.conf" new-session -d -s "$SESSION" -n qm -c "$dir" -P -F '#{pane_id}' "guild watch; exec \$SHELL")
-  fi
-  # Split the new menu pane itself: "guild:qm" is ambiguous once a second qm tab exists, and a
-  # failed split left a tab with only the menu. If the split fails, the half-made tab goes.
-  # If the stored session cannot be resumed (log gone), start a fresh one under a new id.
-  if ! tm split-window -d -h -l 76% -t "$menu" -c "$dir" \
-    "$qm $resume || { uuidgen | tr 'A-Z' 'a-z' > '$GUILD_HOME/qm-session'; $qm --session-id \"\$(cat '$GUILD_HOME/qm-session')\"; }; exec \$SHELL"; then
-    tm kill-pane -t "$menu" 2>/dev/null || true
-    die "could not open the quartermaster pane"
-  fi
+  tm split-window -d -h -l 76% -t "$menu" -c "$dir" \
+    "$qm $resume || { uuidgen | tr 'A-Z' 'a-z' > '$GUILD_HOME/qm-session'; $qm --session-id \"\$(cat '$GUILD_HOME/qm-session')\"; }; exec \$SHELL" >/dev/null || return 1
   tm set-option -p -t "$menu" @guild_sidebar 1
 }
 
@@ -375,6 +380,16 @@ qm_heal_locked() { # dir
   wins=$(tm list-windows -t "$SESSION" -F '#{window_id}	#W	#{window_panes}' 2>/dev/null) || return 0
   qms=$(awk -F'\t' '$2 == "qm"' <<< "$wins")
   if [ -n "$qms" ]; then
+    if [ -z "$(awk -F'\t' '$3 > 1' <<< "$qms")" ]; then
+      # the qm tab has only its menu (the quartermaster pane is gone): put it back beside the menu
+      local pane
+      pane=$(tm list-panes -t "$(head -1 <<< "$qms" | cut -f1)" -F '#{pane_id}' 2>/dev/null | head -1)
+      if [ -n "$pane" ] && qm_fill_menu "$pane" "$1"; then
+        event quartermaster working "its pane was gone: put the quartermaster back beside the menu"
+        echo "quartermaster pane restored"
+      fi
+      return 0
+    fi
     qm_prune_extra "$qms"
     return 0
   fi
