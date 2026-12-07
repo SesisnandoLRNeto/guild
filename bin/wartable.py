@@ -504,6 +504,13 @@ def answer_board(quest, board, payload):
     if meta.get("wrapup"):
         grade_wrapup(quest, board, meta, decision)
         return
+    if meta.get("kind") == "sketch":          # a drawing from /sketch: one event wakes the quartermaster
+        png = os.path.join(d, decision["attachments"][0])
+        words = decision["message"]
+        with open(EVENTS, "a") as f:
+            f.write(f"{now()}\t{quest}\tsketch\tguildmaster sent {'an' if meta.get('sketch_kind') == 'architecture' else 'a'} {meta.get('sketch_kind')} sketch"
+                    f"{': ' + words if words else ''} -> {png} (board /b/{quest}/{board}/)\n")
+        return
     log_decision(quest, meta, decision, board_questions(d, meta))
     if meta.get("kind") == "why":             # the guildmaster's own words on why this quest exists
         sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -552,6 +559,71 @@ def answer_board(quest, board, payload):
 def nudge(quest, text):
     guild = os.path.join(os.path.dirname(os.path.realpath(__file__)), "guild")
     subprocess.run([guild, "send", quest, text], capture_output=True)
+
+
+def save_upload(d, name, data):
+    """Write a picture the guildmaster sent into the board's uploads/. Returns its path inside the board."""
+    name = os.path.basename(name or "attachment")
+    if not SAFE.match(name):
+        name = "attachment-%d" % int(time.time() * 1000)
+    os.makedirs(os.path.join(d, "uploads"), exist_ok=True)
+    rel = os.path.join("uploads", f"{int(time.time() * 1000)}-{name}")
+    with open(os.path.join(d, rel), "wb") as f:
+        f.write(data)
+    return rel
+
+
+# ── the sketch: a drawing from the tablet, for the quartermaster ──────────────
+SKETCH_KINDS = ("task", "checklist", "architecture")
+SKETCH_QUEST = "quartermaster"          # the quartermaster's own boards, like `guild ask` with no quest
+SKETCH_MAX = 20 * 1024 * 1024
+SKETCH_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>__TITLE__</title>
+<style>body{margin:0;padding:24px;font:16px/1.5 Georgia,serif}img{max-width:100%;border:1px solid #8a6a1e;background:#f4ead5}</style>
+</head><body><h1>__TITLE__</h1><p>__NOTE__</p><img src="__SRC__" alt="The guildmaster's sketch"></body></html>
+"""
+
+
+def ensure_pseudo_quest(slug, what):
+    """The same small quest the guild CLI makes for boards that are not about a real quest."""
+    qdir = os.path.join(QUESTS, slug)
+    if os.path.isdir(qdir):
+        return
+    os.makedirs(qdir)
+    with open(os.path.join(qdir, "meta.json"), "w") as f:
+        json.dump({"slug": slug, "repo": what, "harness": "", "model": "", "pseudo": True}, f)
+    with open(os.path.join(qdir, "status"), "w") as f:
+        f.write(f"working\t{what}\t{now()}\n")
+
+
+def save_sketch(payload):
+    """A drawing becomes an answered board of the quartermaster: the PNG in uploads/, the kind and
+    the note in decision.json, and one `sketch` event so `guild wait` wakes the quartermaster."""
+    kind = str(payload.get("kind", "")).strip().lower()
+    if kind not in SKETCH_KINDS:
+        raise ValueError("pick what the sketch is: " + ", ".join(SKETCH_KINDS))
+    note = " ".join(str(payload.get("note", "")).split())[:200]      # one line, whatever was typed
+    try:
+        png = base64.b64decode(str(payload.get("image", "")).split(",")[-1], validate=True)
+    except ValueError:
+        raise ValueError("the sketch is not a picture")
+    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("the sketch must be a PNG")
+    ensure_pseudo_quest(SKETCH_QUEST, "the fleet")
+    board, n = "sketch-" + time.strftime("%Y%m%d-%H%M%S"), 2
+    base = board
+    while os.path.exists(board_dir(SKETCH_QUEST, board)):
+        board, n = f"{base}-{n}", n + 1
+    d = board_dir(SKETCH_QUEST, board)
+    os.makedirs(d)
+    rel = save_upload(d, "sketch.png", png)
+    title = f"Sketch: {kind}"
+    with open(os.path.join(d, "content.html"), "w") as f:
+        f.write(SKETCH_PAGE.replace("__TITLE__", title).replace("__NOTE__", _html.escape(note)).replace("__SRC__", rel))
+    with open(os.path.join(d, "board.json"), "w") as f:
+        json.dump({"id": board, "quest": SKETCH_QUEST, "title": title, "subtitle": note, "kind": "sketch",
+                   "sketch_kind": kind, "wrapup": False, "created": now()}, f, indent=2)
+    answer_board(SKETCH_QUEST, board, {"answers": {"kind": kind}, "message": note, "attachments": [rel]})
+    return {"board": board, "image": os.path.join(d, rel)}
 
 
 # ── the docket: every open decision on one page, one ruling per row ───────────
@@ -1053,6 +1125,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                           "No library page yet. Run <code>guild library refresh</code>.</p>")
                 with open(page, encoding="utf-8") as f:
                     return self.send(200, f.read())
+            if path == "/sketch":          # draw on a tablet, send it to the quartermaster
+                return self.send(200, open(os.path.join(WEB, "sketch.html")).read())
             if path == "/campaign":        # the campaign board: every agent and ticket, as a kanban
                 return self.send(200, open(os.path.join(WEB, "campaign.html")).read())
             if path in ("/rules", "/drill"):   # the rule book, and the weekly drill
@@ -1167,6 +1241,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, json.dumps({"did": did}), "application/json")
             except (ValueError, OSError, subprocess.SubprocessError) as e:
                 return self.send(200, json.dumps({"error": str(e)}), "application/json")
+        if path == "/sketch":
+            # like the console: a header another web site cannot add, so a page elsewhere cannot post here
+            if self.headers.get("X-Guild") != "sketch":
+                return self.send(403, json.dumps({"error": "missing X-Guild header"}), "application/json")
+            length = int(self.headers.get("Content-Length", 0))
+            if length > SKETCH_MAX:
+                return self.send(413, json.dumps({"error": "the sketch is too large"}), "application/json")
+            try:
+                out = save_sketch(json.loads(self.rfile.read(length) or b"{}"))
+                return self.send(200, json.dumps(out), "application/json")
+            except ValueError as e:
+                return self.send(400, json.dumps({"error": str(e)}), "application/json")
+            except Exception as e:
+                return self.send(500, json.dumps({"error": str(e)}), "application/json")
         k = re.match(r"^/docket/(rule|hold)$", path)
         if k:
             length = int(self.headers.get("Content-Length", 0))
@@ -1245,14 +1333,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         payload = json.loads(self.rfile.read(length) or b"{}")
         try:
             if action == "upload":
-                name = os.path.basename(payload.get("name", "attachment"))
-                if not SAFE.match(name):
-                    name = "attachment-%d" % int(time.time() * 1000)
-                updir = os.path.join(d, "uploads")
-                os.makedirs(updir, exist_ok=True)
-                rel = os.path.join("uploads", f"{int(time.time() * 1000)}-{name}")
-                with open(os.path.join(d, rel), "wb") as f:
-                    f.write(base64.b64decode(payload.get("data", "").split(",")[-1]))
+                rel = save_upload(d, payload.get("name", "attachment"), base64.b64decode(payload.get("data", "").split(",")[-1]))
                 return self.send(200, json.dumps({"path": rel}), "application/json")
 
             answer_board(quest, board, payload)

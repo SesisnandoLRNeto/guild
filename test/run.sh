@@ -182,6 +182,34 @@ is "plain-text escalation builds a board" "$boards" "3"
 out=$(curl -s "http://127.0.0.1:$PORT/b/alpha/$board/../../../etc/passwd")
 hasnt "the server refuses path traversal" "$out" "root:"
 
+# ── the sketch: a drawing from the tablet reaches the quartermaster ───────────
+section "sketch"
+SK="http://127.0.0.1:$PORT/sketch"
+page=$(curl -s "$SK")
+has "the sketch page is served" "$page" '<canvas id="ink">'
+has "drawing never scrolls the page" "$page" "touch-action: none"
+has "a pen makes touches ignored (palm rejection)" "$page" 'e.pointerType === "touch" && penOnly'
+has "the docket links to it" "$(curl -s "http://127.0.0.1:$PORT/")" 'href="/sketch"'
+PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+is "a post without the guild header is refused" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$SK" -d "{\"image\":\"$PNG\",\"kind\":\"task\"}")" "403"
+out=$(curl -s -X POST "$SK" -H 'X-Guild: sketch' -d "{\"image\":\"$PNG\",\"kind\":\"poem\"}")
+has "an unknown kind is refused" "$out" "pick what the sketch is"
+out=$(curl -s -X POST "$SK" -H 'X-Guild: sketch' -d '{"image":"data:image/png;base64,aGVsbG8=","kind":"task"}')
+has "a file that is not a PNG is refused" "$out" "must be a PNG"
+hasnt "and nothing reaches the quartermaster" "$(tail -1 "$GUILD_HOME/events.log")" "	sketch	"
+out=$(curl -s -X POST "$SK" -H 'X-Guild: sketch' -d "{\"image\":\"$PNG\",\"kind\":\"checklist\",\"note\":\"release steps\\n\\tfor friday\"}")
+sb=$(echo "$out" | python3 -c 'import json,sys;print(json.load(sys.stdin)["board"])')
+sd="$GUILD_HOME/quests/quartermaster/boards/$sb"
+is "the PNG is saved on a quartermaster board" "$(head -c 4 "$sd"/uploads/*-sketch.png | tail -c 3)" "PNG"
+dec=$(python3 -c "import json;d=json.load(open('$sd/decision.json'));print(d['answers']['kind'], '|', d['message'], '|', d['attachments'][0])")
+has "the decision holds the kind and the note on one line" "$dec" "checklist | release steps for friday | uploads/"
+ev=$(tail -1 "$GUILD_HOME/events.log")
+has "one event goes to the quartermaster" "$ev" "	quartermaster	sketch	guildmaster sent a checklist sketch: release steps for friday -> $sd/uploads/"
+is "and only one" "$(grep -c "$sb" "$GUILD_HOME/events.log")" "1"
+has "guild wait wakes on it" "$("$GUILD" wait 5)" "checklist sketch"
+has "the board page shows the drawing" "$(curl -s "http://127.0.0.1:$PORT/b/quartermaster/$sb/content.html")" '<img src="uploads/'
+has "the docket lists it as sent" "$(curl -s "http://127.0.0.1:$PORT/docket.json")" '"title": "Sketch: checklist"'
+
 # ── the trial gate ────────────────────────────────────────────────────────────
 section "trial gate"
 export GUILD_QUEST=alpha

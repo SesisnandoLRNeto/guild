@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en" class="realm">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d0b10">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>The Sketch</title>
+<style>
+  /* The sketch: draw on a tablet with a finger or a pen, say what it is, send it to the quartermaster. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+  body { font: 16px/1.4 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; display: flex; flex-direction: column;
+         height: 100dvh; padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+         gap: 8px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 8px; }
+  .bar .rm-title { font-size: 19px; margin: 0 8px 0 2px; }
+  .bar a { color: var(--rm-gold); text-decoration: none; font-size: 14px; }
+  .sep { width: 1px; align-self: stretch; background: var(--rm-line); margin: 0 2px; }
+  .grow { flex: 1; }
+  .tb { min-width: 44px; height: 44px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--rm-iron); cursor: pointer;
+        background: linear-gradient(180deg, #2a2230, #15111a); color: var(--rm-gold-2); box-shadow: inset 0 0 0 1px #000;
+        font-size: 15px; line-height: 1; font-family: inherit; touch-action: manipulation; }
+  .tb[aria-pressed="true"] { border-color: var(--rm-gold); background: linear-gradient(180deg, #4a3a22, #241a12); }
+  .tb:disabled { opacity: .4; cursor: default; }
+  .sw { width: 44px; padding: 0; display: inline-grid; place-items: center; }
+  .sw i { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #000; box-shadow: 0 0 0 1px var(--rm-line); }
+  #penonly { font-size: 13px; }
+  #penonly[hidden] { display: none; }
+  /* the paper: touch-action none, so a stroke never scrolls or zooms the page */
+  #paper { flex: 1; min-height: 0; position: relative; border: 1px solid var(--rm-gold-3); border-radius: 3px; background: #f4ead5;
+           box-shadow: inset 0 0 40px rgba(120, 90, 40, .25); overflow: hidden; }
+  #ink { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; display: block; }
+  .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; }
+  .kinds { display: flex; gap: 6px; }
+  #note { flex: 1; min-width: 180px; height: 44px; padding: 0 12px; border-radius: 3px; border: 1px solid var(--rm-line);
+          background: rgba(0, 0, 0, .4); color: var(--rm-text); color-scheme: dark; font-size: 16px; font-family: inherit; }   /* 16px: iOS does not zoom in */
+  #note:focus { outline: none; border-color: var(--rm-gold); }
+  #send { height: 44px; font-size: 16px; }
+  #msg { width: 100%; font-size: 13px; font-style: italic; color: var(--rm-dim); min-height: 18px; margin: 0; }
+  #msg.err { color: #ff8a72; font-style: normal; } #msg.ok { color: var(--rm-ok); font-style: normal; }
+</style>
+<link rel="stylesheet" href="/icons.css">
+<link rel="stylesheet" href="/realm.css">
+</head>
+<body>
+<div class="bar rm-frame">
+  <h1 class="rm-title">The Sketch</h1>
+  <button type="button" class="tb" id="pen" aria-pressed="true">Pen</button>
+  <button type="button" class="tb" id="eraser" aria-pressed="false">Eraser</button>
+  <span class="sep"></span>
+  <button type="button" class="tb sw" data-color="#1d1a16" aria-pressed="true" aria-label="Ink"><i style="background:#1d1a16"></i></button>
+  <button type="button" class="tb sw" data-color="#b0412e" aria-pressed="false" aria-label="Red"><i style="background:#b0412e"></i></button>
+  <button type="button" class="tb sw" data-color="#2b5aa6" aria-pressed="false" aria-label="Blue"><i style="background:#2b5aa6"></i></button>
+  <span class="sep"></span>
+  <button type="button" class="tb" id="undo" disabled>Undo</button>
+  <button type="button" class="tb" id="clear" disabled>Clear</button>
+  <button type="button" class="tb" id="penonly" hidden title="A pen was seen, so touches are ignored (palm rejection). Tap to draw with a finger again.">Pen only</button>
+  <span class="grow"></span>
+  <button type="button" class="tb" id="full" hidden>Full screen</button>
+  <a href="/">Docket</a>
+</div>
+<div id="paper"><canvas id="ink"></canvas></div>
+<div class="foot rm-frame">
+  <div class="kinds" role="radiogroup" aria-label="What the sketch is">
+    <button type="button" class="tb" data-kind="task" aria-pressed="true">Task</button>
+    <button type="button" class="tb" data-kind="checklist" aria-pressed="false">Checklist</button>
+    <button type="button" class="tb" data-kind="architecture" aria-pressed="false">Architecture</button>
+  </div>
+  <input id="note" type="text" maxlength="200" placeholder="One line for the quartermaster (optional)" aria-label="Note" autocomplete="off">
+  <button type="button" class="rm-btn" id="send" disabled>Send</button>
+  <p id="msg"></p>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const canvas = $("#ink"), ctx = canvas.getContext("2d");
+const PAPER = "#f4ead5";
+// Strokes are kept as points, so undo and a resize (turning the tablet) just draw them again.
+let strokes = [], cleared = null, live = null, tool = "pen", color = "#1d1a16", kind = "task", penSeen = false, penOnly = false;
+
+function fit() {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  redraw();
+}
+function width(s, p) { return s.tool === "eraser" ? 28 : 1.2 + p * 4.5; }
+function segment(s, a, b) {
+  ctx.globalCompositeOperation = s.tool === "eraser" ? "destination-out" : "source-over";
+  ctx.strokeStyle = s.color; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.lineWidth = width(s, (a[2] + b[2]) / 2);
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+}
+function paint(s) {
+  const p = s.pts;
+  if (p.length === 1) segment(s, p[0], [p[0][0] + 0.01, p[0][1], p[0][2]]);   // a tap leaves a dot
+  for (let i = 1; i < p.length; i++) segment(s, p[i - 1], p[i]);
+}
+function redraw() {
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.restore();
+  strokes.forEach(paint);
+  ctx.globalCompositeOperation = "source-over";
+  $("#undo").disabled = !strokes.length && !cleared;
+  $("#clear").disabled = !strokes.length;
+  $("#send").disabled = !strokes.some((s) => s.tool === "pen");
+}
+function point(e) {
+  const r = canvas.getBoundingClientRect();
+  // a pen reports real pressure; a finger or mouse reports 0, 0.5 or 1, so use a steady middle
+  const p = e.pointerType === "pen" && e.pressure > 0 ? e.pressure : 0.5;
+  return [e.clientX - r.left, e.clientY - r.top, p];
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "pen" && !penSeen) { penSeen = penOnly = true; showPenOnly(); }
+  if (e.pointerType === "touch" && penOnly) return;      // palm rejection: with a pen in hand, touches are the palm
+  if (live || (e.pointerType === "mouse" && e.button !== 0)) return;   // one stroke at a time
+  e.preventDefault();
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* keep drawing without capture */ }
+  const eraser = tool === "eraser" || e.button === 5 || (e.buttons & 32);   // the pen's eraser end
+  live = { id: e.pointerId, tool: eraser ? "eraser" : "pen", color, pts: [point(e)] };
+  strokes.push(live); cleared = null;
+  paint(live); ctx.globalCompositeOperation = "source-over";
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!live || e.pointerId !== live.id) return;
+  e.preventDefault();
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  for (const ev of (evs.length ? evs : [e])) {
+    const pt = point(ev), last = live.pts[live.pts.length - 1];
+    live.pts.push(pt); segment(live, last, pt);
+  }
+  ctx.globalCompositeOperation = "source-over";
+});
+function end(e) {
+  if (!live || e.pointerId !== live.id) return;
+  live = null; redraw();
+}
+canvas.addEventListener("pointerup", end);
+canvas.addEventListener("pointercancel", end);
+// iPad Safari: no scroll, no zoom, no loupe while drawing
+canvas.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+canvas.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+document.addEventListener("gesturestart", (e) => e.preventDefault());
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+function press(group, btn) { document.querySelectorAll(group).forEach((b) => b.setAttribute("aria-pressed", String(b === btn))); }
+function showPenOnly() { const b = $("#penonly"); b.hidden = !penSeen; b.setAttribute("aria-pressed", String(penOnly)); b.textContent = penOnly ? "Pen only" : "Finger too"; }
+$("#penonly").addEventListener("click", () => { penOnly = !penOnly; showPenOnly(); });
+$("#pen").addEventListener("click", () => { tool = "pen"; press("#pen, #eraser", $("#pen")); });
+$("#eraser").addEventListener("click", () => { tool = "eraser"; press("#pen, #eraser", $("#eraser")); });
+document.querySelectorAll("[data-color]").forEach((b) => b.addEventListener("click", () => {
+  color = b.dataset.color; press("[data-color]", b); tool = "pen"; press("#pen, #eraser", $("#pen"));
+}));
+document.querySelectorAll("[data-kind]").forEach((b) => b.addEventListener("click", () => { kind = b.dataset.kind; press("[data-kind]", b); }));
+$("#undo").addEventListener("click", () => {
+  if (strokes.length) strokes.pop(); else if (cleared) { strokes = cleared; cleared = null; }   // undo a clear too
+  redraw();
+});
+$("#clear").addEventListener("click", () => { cleared = strokes; strokes = []; redraw(); });
+
+const root = document.documentElement;
+const goFull = root.requestFullscreen || root.webkitRequestFullscreen;
+if (goFull) {
+  $("#full").hidden = false;
+  $("#full").addEventListener("click", () => {
+    if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else goFull.call(root);
+  });
+}
+
+function say(t, cls) { const m = $("#msg"); m.textContent = t; m.className = cls || ""; }
+function picture() {
+  // the paper colour under the ink (the eraser cut holes in the ink layer), as one PNG
+  const out = document.createElement("canvas"); out.width = canvas.width; out.height = canvas.height;
+  const o = out.getContext("2d"); o.fillStyle = PAPER; o.fillRect(0, 0, out.width, out.height); o.drawImage(canvas, 0, 0);
+  return out.toDataURL("image/png");
+}
+$("#send").addEventListener("click", async () => {
+  $("#send").disabled = true; say("Sending…");
+  try {
+    const r = await fetch("/sketch", { method: "POST", headers: { "X-Guild": "sketch", "Content-Type": "application/json" },
+                                       body: JSON.stringify({ image: picture(), kind, note: $("#note").value }) });
+    const d = await r.json();
+    if (d.error) { say(d.error, "err"); $("#send").disabled = false; return; }
+    strokes = []; cleared = null; $("#note").value = ""; redraw();
+    say("Sent to the quartermaster.", "ok");
+  } catch (e) { say("Not sent: cannot reach the war table.", "err"); $("#send").disabled = false; }
+});
+$("#note").addEventListener("keydown", (e) => { if (e.key === "Enter" && !$("#send").disabled) $("#send").click(); });
+window.addEventListener("resize", fit);
+fit();
+</script>
+</body>
+</html>
