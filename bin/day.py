@@ -28,7 +28,6 @@ import ledger  # noqa: E402
 GUILD_HOME = ledger.GUILD_HOME
 # events.log names that are not quests
 NOT_QUESTS = {"mail", "quartermaster", "jira", "lessons", "fleet", "guild", "war-table", "sketch"}
-SHIPPED = {"done", "closed", "trial-pass", "trial-skip", "wrapup", "graded"}
 OPEN_STATES = {"needs-decision", "blocked", "failed", "working", "planned", "stopped"}
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 
@@ -127,9 +126,14 @@ def decisions_on(d, slug, day):
         asked = (read_json(os.path.join(boards, b, "decisions.json"), {}) or {}).get("questions", []) or []
         for qu in asked or [{"id": "", "title": title}]:
             picked = (answer.get("answers") or {}).get(qu.get("id"), "")
+            if isinstance(picked, list):
+                picked = ", ".join(map(str, picked))
             rec = qu.get("recommended")
+            labels = {str(o.get("id")): o.get("label", "") for o in qu.get("options", []) or [] if isinstance(o, dict)}
             if picked or answer.get("message"):
-                out.append({"quest": slug, "question": qu.get("title", title), "picked": picked, "recommended": rec,
+                out.append({"quest": slug, "question": qu.get("title", title), "picked": picked,
+                            "picked_label": labels.get(str(picked), ""), "recommended": rec,
+                            "recommended_label": labels.get(str(rec), ""),
                             "overruled": bool(rec and picked and picked != rec), "message": answer.get("message", "")})
     return out
 
@@ -144,7 +148,6 @@ def collect(day):
             q = ledger.load(d)
         except (OSError, ValueError):
             continue
-        kinds = {k for _, k, _ in evs}
         notes = " ".join(n for _, _, n in evs) + " " + q.get("note", "")
         pr = PR_URL.search(notes + " " + read_text(os.path.join(d, "pr-body.md")))
         impact = (read_json(os.path.join(d, "impact.json"), {}) or {}).get("rows", []) or []
@@ -153,7 +156,7 @@ def collect(day):
         decisions += decisions_on(d, slug, day)
         quests.append({
             "slug": slug, "title": title_of(d, slug), "state": q.get("state", "?"), "note": q.get("note", ""),
-            "shipped": bool(kinds & SHIPPED) or q.get("state") in ("done", "closed"),
+            "shipped": q.get("state") in ("done", "closed"),
             "ticket": q["meta"].get("ticket", ""), "repo": os.path.basename(q["meta"].get("repo", "") or ""),
             "pr": pr.group(0) if pr else "", "cost": round(q.get("cost") or 0, 2), "trial": q.get("trial", ""),
             "first": evs[0][0], "last": evs[-1][0], "events": len(evs),
@@ -170,29 +173,49 @@ def collect(day):
 
 
 # ── the page ─────────────────────────────────────────────────────────────────
+# The guild look: the same theme.css and realm.css the war table serves, inlined so the file opens on its own.
 
-CSS = """body{margin:0;background:#f6f4ef;color:#1d1b17;font:16px/1.55 system-ui,-apple-system,sans-serif}
-main{max-width:1040px;margin:0 auto;padding:28px 20px 60px}
-h1{font-size:28px;margin:0}h2{font-size:19px;margin:34px 0 10px;border-bottom:2px solid #d9d3c4;padding-bottom:6px}
-.sub{color:#6b6457;margin:4px 0 18px}
-.stats{display:flex;flex-wrap:wrap;gap:10px}.stat{background:#fff;border:1px solid #ddd6c6;border-radius:8px;padding:10px 16px;min-width:110px}
-.stat b{display:block;font-size:24px}.stat small{color:#6b6457}
-.short{background:#fff;border-left:5px solid #2f6f5e;padding:12px 16px;border-radius:6px;white-space:pre-wrap}
-.big{background:#1f3b34;color:#f3efe4;border-radius:10px;padding:18px 20px}.big h3{margin:0 0 6px;font-size:21px}.big a{color:#9fe0c9}
-.big .areas{margin-top:8px;color:#cfe5dc;font-size:14px}
-table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #ddd6c6;border-radius:8px;overflow:hidden}
-th,td{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid #ece6d8;font-size:14.5px}
-th{background:#efe9dc;font-size:13px;text-transform:uppercase;letter-spacing:.03em;color:#5b5446}
-td.before{background:#fbeeee}td.after{background:#eaf6ef}
-.lvl{display:inline-block;font-size:12px;border-radius:10px;padding:1px 8px;background:#eee}
-.lvl.high{background:#f6d0cc;color:#7a1f12}.lvl.medium{background:#f8e7bf;color:#6b4b00}.lvl.low{background:#dcefe3;color:#1f5b3f}
-.state{font-size:12px;border-radius:10px;padding:1px 8px;background:#e7e2d6}.state.ok{background:#d8efe1}
-.muted{color:#6b6457}a{color:#1f5f8b}ul{margin:6px 0;padding-left:22px}
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+
+CSS = """
+html:root body{max-width:1000px}
+.sub{color:var(--dim);margin:2px 0 18px}
+.stats{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 8px}
+.stat{background:linear-gradient(180deg,#241d2b,#17121c);border:1px solid var(--line);border-radius:6px;padding:10px 16px;min-width:120px}
+.stat b{display:block;font-size:26px;color:var(--accent)}.stat small{color:var(--dim);font-variant:small-caps;letter-spacing:.04em}
+.card{background:linear-gradient(180deg,#241d2b,#17121c);border:1px solid var(--line);border-radius:6px;padding:14px 18px;margin:0 0 10px}
+.short dl{display:grid;grid-template-columns:150px 1fr;gap:8px 16px;margin:0}
+.short dt{font-variant:small-caps;letter-spacing:.04em;color:var(--accent)}.short dd{margin:0}
+.short dd.ba{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ba>div{border-left:3px solid #9a8b72;padding:2px 10px}.ba>div.after{border-left-color:var(--ok)}
+.ba b{font-variant:small-caps;display:block;color:var(--dim);font-weight:normal}
+.big{border-color:var(--accent)}.big h3{margin:0 0 6px;font-size:20px;color:var(--text)}
+.meta{font-size:13px;color:var(--dim)}
+.rule h3,.dec h3{margin:0 0 6px;font-size:16px;color:var(--text);font-variant:normal;text-transform:none;letter-spacing:0}
+.rule h3::before,.dec h3::before{content:none;display:none}
+.tag{font-size:11px;text-transform:uppercase;letter-spacing:.06em;border:1px solid currentColor;border-radius:999px;padding:0 7px;margin-left:6px;color:var(--dim)}
+.tag.high{color:var(--bad)}.tag.medium{color:var(--warn)}.tag.low,.tag.ok{color:var(--ok)}
+table.q{width:100%;border-collapse:collapse}.q td,.q th{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line);font-size:14.5px}
+.q th{font-variant:small-caps;color:var(--dim);font-weight:normal}
+.choice{font-size:15px}.choice b{color:var(--accent)}
+.empty{color:var(--dim);font-style:italic}
+a{color:var(--accent)}
+@media(max-width:640px){.short dl,.short dd.ba,.ba{grid-template-columns:1fr}}
 """
+
+LABELS = [("focus", "Today's focus"), ("big", "Big feature"), ("change", "What changed"),
+          ("open", "Still open"), ("risk", "Watch out")]
 
 
 def e(t):
     return html.escape(str(t or ""))
+
+
+def theme():
+    out = []
+    for name in ("theme.css", "realm.css"):
+        out.append(read_text(os.path.join(WEB, name)))
+    return "\n".join(out)
 
 
 def link(q):
@@ -204,67 +227,98 @@ def link(q):
     return " · ".join(bits)
 
 
+def summary_html(summary):
+    """The skill writes labelled lines: 'Focus: ...', 'Big: ...', 'Change: before X | now Y', 'Open: ...', 'Risk: ...'.
+    Unlabelled lines are shown as they are."""
+    rows = []
+    for line in summary.splitlines():
+        line = line.strip().lstrip("-*• ").strip()
+        if not line:
+            continue
+        m = re.match(r"(focus|big|change|open|risk)\s*:\s*(.+)$", line, re.I)
+        key, text = (m.group(1).lower(), m.group(2)) if m else ("", line)
+        label = dict(LABELS).get(key, "")
+        ba = re.match(r"before\s*:?\s*(.+?)\s*\|\s*now\s*:?\s*(.+)$", text, re.I) if key == "change" else None
+        if ba:
+            rows.append(f'<dt>{e(label)}</dt><dd class="ba"><div><b>Before</b>{e(ba.group(1))}</div>'
+                        f'<div class="after"><b>Now</b>{e(ba.group(2))}</div></dd>')
+        else:
+            rows.append(f'<dt>{e(label)}</dt><dd>{e(text)}</dd>')
+    return '<div class="card short"><dl>' + "".join(rows) + '</dl></div>'
+
+
+def decision_html(x):
+    asked = re.sub(r"[:\s]+$", "", x["question"])
+    chosen = x.get("picked_label") or x.get("picked") or ""
+    h = f'<div class="card dec"><h3>{e(asked)}</h3>'
+    if chosen:
+        h += f'<div class="choice">You chose: <b>{e(chosen)}</b>'
+        if x.get("overruled"):
+            rec = x.get("recommended_label") or x.get("recommended")
+            h += f' <span class="tag high">against the advice: {e(rec)}</span>'
+        elif x.get("recommended"):
+            h += ' <span class="tag ok">same as the advice</span>'
+        h += '</div>'
+    if x.get("message"):
+        h += f'<div class="meta">Your note: {e(x["message"][:240])}</div>'
+    return h + f'<div class="meta">Quest: {e(x["quest"])}</div></div>'
+
+
 def page(data, summary=""):
     t, by = data["totals"], {q["slug"]: q for q in data["quests"]}
-    h = [f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-         f'<title>Call it a day: {e(data["date"])}</title><style>{CSS}</style></head><body><main>',
-         f'<h1>Call it a day: {e(data["date"])}</h1><p class="sub">What the guild did today, the rules that changed, and what is left for tomorrow.</p>',
-         '<div class="stats">'
-         + "".join(f'<div class="stat"><b>{v}</b><small>{k}</small></div>' for k, v in (
+    h = ['<!doctype html><html lang="en" class="realm rm-dark"><head><meta charset="utf-8">'
+         '<meta name="viewport" content="width=device-width,initial-scale=1">'
+         f'<title>Call it a day: {e(data["date"])}</title><style>{theme()}\n{CSS}</style></head><body>',
+         f'<h1>Call it a day: {e(data["date"])}</h1>'
+         '<p class="sub">What the guild did today, the rules that changed, and what is left for tomorrow.</p>',
+         '<div class="stats">' + "".join(f'<div class="stat"><b>{v}</b><small>{k}</small></div>' for k, v in (
              ("quests touched", t["quests"]), ("shipped", t["shipped"]), ("rules changed", t["rules"]),
-             ("decisions", t["decisions"]), ("cost", f'${t["cost"]:.2f}')))
-         + '</div>']
+             ("decisions", t["decisions"]), ("cost", f'${t["cost"]:.2f}'))) + '</div>']
     if summary.strip():
-        h.append(f'<h2>The day in short</h2><div class="short">{e(summary.strip())}</div>')
+        h.append('<h2>The day in short</h2>' + summary_html(summary))
     big = by.get(data["big"])
     if big:
         areas = ", ".join(e(a) for a in big["areas"] if a)
-        h.append('<h2>Big feature</h2><div class="big">'
-                 f'<h3>{e(big["title"])}</h3><div>{e(big["slug"])} · {e(big["state"])}'
+        h.append('<h2>Big feature</h2><div class="card big">'
+                 f'<h3>{e(big["title"])}</h3><div class="meta">{e(big["slug"])} · {e(big["state"])}'
                  + (f' · {link(big)}' if link(big) else "") + '</div>'
-                 + (f'<div class="areas">Touches: {areas}</div>' if areas else "") + '</div>')
-    if not data["quests"]:
-        h.append('<h2>Main changes</h2><p class="muted">No quest moved today.</p>')
-    else:
-        h.append('<h2>Main changes</h2><table><tr><th>Quest</th><th>State</th><th>Links</th><th>Cost</th></tr>')
+                 + (f'<p>Touches: {areas}</p>' if areas else "") + '</div>')
+    h.append('<h2>Main changes</h2>')
+    if data["quests"]:
+        h.append('<div class="card"><table class="q"><tr><th>Quest</th><th>State</th><th>Links</th><th>Cost</th></tr>')
         for q in sorted(data["quests"], key=lambda q: (not q["shipped"], q["slug"])):
-            ok = " ok" if q["shipped"] else ""
-            h.append(f'<tr><td><b>{e(q["title"])}</b><br><span class="muted">{e(q["slug"])}'
-                     + (f' · {e(q["repo"])}' if q["repo"] else "") + f'</span></td>'
-                     f'<td><span class="state{ok}">{e(q["state"])}</span>'
-                     + (f'<br><span class="muted">trial: {e(q["trial"])}</span>' if q["trial"] else "") + '</td>'
+            tag = "ok" if q["shipped"] else "medium"
+            h.append(f'<tr><td>{e(q["title"])}<div class="meta">{e(q["slug"])}'
+                     + (f' · {e(q["repo"])}' if q["repo"] else "") + '</div></td>'
+                     f'<td><span class="tag {tag}">{e(q["state"])}</span>'
+                     + (f'<div class="meta">trial: {e(q["trial"])}</div>' if q["trial"] else "") + '</td>'
                      f'<td>{link(q) or "-"}</td><td>${q["cost"]:.2f}</td></tr>')
-        h.append('</table>')
+        h.append('</table></div>')
+    else:
+        h.append('<p class="empty">No quest moved today.</p>')
     h.append('<h2>Business rules: before and after</h2>')
     if data["rules"]:
-        h.append('<table><tr><th>Area</th><th>Before</th><th>After</th><th>Why / who</th></tr>')
         order = {"high": 0, "medium": 1, "low": 2}
         for r in sorted(data["rules"], key=lambda r: (order.get(r["level"], 3), r["quest"])):
-            lvl = f' <span class="lvl {e(r["level"])}">{e(r["level"])}</span>' if r["level"] else ""
-            h.append(f'<tr><td><b>{e(r["area"])}</b>{lvl}<br><span class="muted">{e(r["quest"])}</span></td>'
-                     f'<td class="before">{e(r["before"]) or "-"}</td><td class="after">{e(r["after"])}</td>'
-                     f'<td>{e(r["why"]) or "-"}</td></tr>')
-        h.append('</table>')
+            lvl = f'<span class="tag {e(r["level"])}">{e(r["level"])}</span>' if r["level"] else ""
+            h.append(f'<div class="card rule"><h3>{e(r["area"])}{lvl}</h3>'
+                     f'<div class="ba" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">'
+                     f'<div><b>Before</b>{e(r["before"]) or "-"}</div><div class="after"><b>Now</b>{e(r["after"])}</div></div>'
+                     f'<div class="meta">' + (f'Who or why: {e(r["why"])} · ' if r["why"] else "")
+                     + f'Quest: {e(r["quest"])}</div></div>')
     else:
-        h.append('<p class="muted">No business rule changed today (no rules.json or impact rows with a before).</p>')
+        h.append('<p class="empty">No business rule changed today.</p>')
     h.append('<h2>Decisions you made</h2>')
-    if data["decisions"]:
-        h.append('<ul>' + "".join(
-            f'<li><b>{e(x["question"])}</b>: {e(x["picked"]) or "answered"}'
-            + (' <span class="lvl high">you overruled the advice</span>' if x.get("overruled") else "")
-            + (f'<br><span class="muted">{e(x["message"][:240])}</span>' if x.get("message") else "")
-            + f' <span class="muted">({e(x["quest"])})</span></li>' for x in data["decisions"]) + '</ul>')
-    else:
-        h.append('<p class="muted">No decision was taken today.</p>')
+    h.append("".join(decision_html(x) for x in data["decisions"]) if data["decisions"]
+             else '<p class="empty">No decision was taken today.</p>')
     h.append('<h2>Still open for tomorrow</h2>')
     if data["open"]:
-        h.append('<ul>' + "".join(
-            f'<li><b>{e(by[s]["title"])}</b> <span class="state">{e(by[s]["state"])}</span>'
-            + (f' <span class="muted">{e(by[s]["note"][:160])}</span>' if by[s]["note"] else "") + '</li>'
-            for s in data["open"]) + '</ul>')
+        h.append("".join(f'<div class="card"><b>{e(by[s]["title"])}</b> <span class="tag medium">{e(by[s]["state"])}</span>'
+                         + (f'<div class="meta">{e(by[s]["note"][:200])}</div>' if by[s]["note"] else "") + '</div>'
+                         for s in data["open"]))
     else:
-        h.append('<p class="muted">Nothing left open. A clean day.</p>')
-    h.append('</main></body></html>')
+        h.append('<p class="empty">Nothing left open.</p>')
+    h.append('</body></html>')
     return "\n".join(h)
 
 

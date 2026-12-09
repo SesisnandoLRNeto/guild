@@ -25,12 +25,20 @@ Change `big` only if another quest is clearly the larger change for users (pass 
 
 ## 3. Write the day in short
 
-Write 4 to 7 short lines to a temp file, plain B1 English, no em dashes, no emojis:
+Write labelled lines to a temp file. One short sentence per line, plain B1 English, no em dashes, no emojis, no lists of PR numbers, no ticket soup. The page turns each label into a row:
 
-- one line: what the day was about;
-- the big feature: what users can do now that they could not before;
-- the rule changes that matter most, each as "before X, now Y";
-- one line on risk or follow-up if there is one (a skipped trial, a high-impact rule without proof, something still blocked).
+```text
+Focus: <what the day was about, in one sentence a manager would understand>
+Big: <the big feature: what users can do now that they could not before>
+Change: before <old behavior> | now <new behavior>
+Change: before <old behavior> | now <new behavior>
+Open: <what still waits, and on whom>
+Risk: <only if there is one: a skipped trial, a high-impact rule without proof>
+```
+
+- `Focus` and `Big`: exactly one each.
+- `Change`: the 2 to 4 rule changes that matter most to users, in the `before ... | now ...` form. Name the screen or the people, not the code.
+- `Open` and `Risk`: leave the line out when there is nothing.
 
 Facts only, from the JSON and the files. No praise, no filler.
 
