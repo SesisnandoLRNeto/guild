@@ -326,9 +326,14 @@ has "ready to merge waits for the validation" "$out" "Not ready to merge yet"
 [ -f "$GUILD_HOME/quests/alpha/grade.json" ] && bad "and nothing is recorded" "graded anyway" || ok "and nothing is recorded"
 has "the refusal links to the checklist" "$out" "http://127.0.0.1:$PORT/q/alpha/validate"
 has "and the page offers to merge without it" "$(curl -s "http://127.0.0.1:$PORT/b/alpha/$wb/")" "Merge without the checklist"
-out=$(curl -s -X POST "http://127.0.0.1:$PORT/b/alpha/$wb/reply" -d '{"answers":{"grade":"4","verdict":"merge","waive":["waive"],"waiver":"  "},"message":""}')
-has "a waiver without a reason is refused" "$out" "needs a one-line reason"
-[ -f "$GUILD_HOME/quests/alpha/scenarios.waived" ] && bad "and nothing is waived" "waived anyway" || ok "and nothing is waived"
+out=$(curl -s -X POST "http://127.0.0.1:$PORT/b/alpha/$wb/reply" -d '{"answers":{"grade":"4","waive":["waive"],"waiver":"  "},"message":""}')
+is "the tick alone is enough to merge" "$(echo "$out" | grep -c error)" "0"
+has "and it records a plain default reason" "$(cat "$GUILD_HOME/quests/alpha/scenarios.waived" 2>/dev/null)" "no reason given"
+has "and the tick picks ready to merge" "$(cat "$GUILD_HOME/quests/alpha/boards/$wb/decision.json")" '"verdict": "merge"'
+rm -f "$GUILD_HOME/quests/alpha/scenarios.waived" "$GUILD_HOME/quests/alpha/grade.json" "$GUILD_HOME/quests/alpha/boards/$wb/decision.json"
+out=$(curl -s -X POST "http://127.0.0.1:$PORT/b/alpha/$wb/reply" -d '{"answers":{"grade":"4","verdict":"merge","waive":["waive"]},"message":"CI covered it\nmore notes"}')
+has "with no reason box, the first line of the notes is the reason" "$(cat "$GUILD_HOME/quests/alpha/scenarios.waived" 2>/dev/null)" "CI covered it"
+rm -f "$GUILD_HOME/quests/alpha/scenarios.waived" "$GUILD_HOME/quests/alpha/grade.json" "$GUILD_HOME/quests/alpha/boards/$wb/decision.json"
 out=$(curl -s -X POST "http://127.0.0.1:$PORT/b/alpha/$wb/reply" -d '{"answers":{"grade":"4","verdict":"merge","waive":["waive"],"waiver":"no docker on this Mac, CI is green"},"message":""}')
 is "merge with a waiver reason is accepted and recorded" "$(echo "$out" | grep -c error)$(grep -c 'no docker on this Mac' "$GUILD_HOME/quests/alpha/scenarios.waived")$(grep -c 'waived by the guildmaster' "$GUILD_HOME/quests/alpha/grade.json")" "011"
 has "and the graded event carries the waiver" "$(grep 'alpha	graded' "$GUILD_HOME/events.log" | tail -1)" "no docker on this Mac"

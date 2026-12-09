@@ -172,6 +172,11 @@ function draw() {
           } else {
             answers[q.id] = o.id;
           }
+          // "Merge without the checklist" means merge: tick it and "ready to merge" is picked for you
+          if (q.id === "waive" && input.checked && !answers.verdict) {
+            const m = document.querySelector('label.opt[data-q="verdict"][data-o="merge"] input');
+            if (m && !m.checked) { m.checked = true; m.dispatchEvent(new Event("change")); }
+          }
           for (const s of box.querySelectorAll("label.opt")) s.classList.remove("chosen");
           if (q.type === "multi") {
             for (const s of box.querySelectorAll("label.opt")) if (s.querySelector("input").checked) s.classList.add("chosen");

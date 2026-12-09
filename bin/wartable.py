@@ -381,9 +381,9 @@ def waive_questions(quest):
         return []
     return [{"id": "waive", "title": "Merge without the checklist", "type": "multi", "required": False,
              "options": [{"id": "waive", "label": "Merge without the checklist",
-                          "why": "you skip the validation checklist; your reason is kept with the grade"}]},
-            {"id": "waiver", "title": "Why can the checklist be skipped?", "type": "text", "required": False,
-             "placeholder": "One line, needed if you tick the box above"}]
+                          "why": "ticking it is enough: it picks \"ready to merge\" and skips the checklist; any reason is kept with the grade"}]},
+            {"id": "waiver", "title": "Why can the checklist be skipped? (optional)", "type": "text", "required": False,
+             "placeholder": "Optional: one line, kept with the grade"}]
 
 
 def grade_wrapup(quest, board, meta, decision):
@@ -443,11 +443,18 @@ def checklist_open(quest):
     return bool(s["exists"] and not s["certified"])
 
 
-def waive_reason(answers):
-    """The one-line reason for merging without the checklist, "" when the guildmaster did not ask to waive it."""
-    if "waive" not in (answers.get("waive") or []):
+def waived(answers):
+    """True when the guildmaster ticked "Merge without the checklist"."""
+    return "waive" in (answers.get("waive") or [])
+
+
+def waive_reason(answers, message=""):
+    """Why the checklist was skipped: the reason box, else the first line of the notes, else a plain default.
+    "" when the guildmaster did not tick the box. The tick alone is enough to merge."""
+    if not waived(answers):
         return ""
-    return str(answers.get("waiver", "")).strip()
+    first = (str(message or "").strip().splitlines() or [""])[0].strip()
+    return str(answers.get("waiver", "")).strip() or first[:200] or "no reason given"
 
 
 def merge_blocked(quest, answers):
@@ -458,8 +465,8 @@ def merge_blocked(quest, answers):
     s = sc.summary(quest)
     if not s["exists"] or s["certified"]:
         return ""
-    if "waive" in (answers.get("waive") or []):
-        return "" if waive_reason(answers) else "Merging without the checklist needs a one-line reason. Write it, or run the checklist."
+    if waived(answers):
+        return ""
     link = checklist_url(quest)
     if s["stale"]:
         return (f"Not ready to merge yet: the validation certificate is for an older commit and the branch changed "
@@ -468,9 +475,9 @@ def merge_blocked(quest, answers):
             f"(of {s['total']}). Run it at {link}, tick \"Merge without the checklist\" and say why, or pick \"needs changes\".")
 
 
-def waive_checklist(quest, answers):
+def waive_checklist(quest, answers, message=""):
     """Write scenarios.waived for a merge the guildmaster approved without the checklist. Returns the note."""
-    reason = waive_reason(answers)
+    reason = waive_reason(answers, message)
     if not reason or answers.get("verdict") != "merge" or not checklist_open(quest):
         return ""
     note = f"waived by the guildmaster {datetime.date.today().isoformat()}: {reason}"
@@ -483,12 +490,15 @@ def answer_board(quest, board, payload):
     """Write the guildmaster's answer; the waiting adventurer picks it up with `guild board wait`."""
     live_quest(quest)
     d = board_dir(quest, board)
-    waived = ""
+    waived_note = ""
     if json.load(open(os.path.join(d, "board.json"))).get("wrapup"):
-        why = merge_blocked(quest, payload.get("answers", {}))
+        ans = payload.setdefault("answers", {})
+        if waived(ans) and not ans.get("verdict"):      # the tick means "merge it": no need to pick the verdict too
+            ans["verdict"] = "merge"
+        why = merge_blocked(quest, ans)
         if why:
             raise ValueError(why)
-        waived = waive_checklist(quest, payload.get("answers", {}))
+        waived_note = waive_checklist(quest, ans, payload.get("message", ""))
     decision = {
         "answers": payload.get("answers", {}),
         "message": payload.get("message", ""),
@@ -496,8 +506,8 @@ def answer_board(quest, board, payload):
         "ended": bool(payload.get("ended")),
         "at": now(),
     }
-    if waived:
-        decision["waived"] = waived
+    if waived_note:
+        decision["waived"] = waived_note
     with open(os.path.join(d, "decision.json"), "w") as f:
         json.dump(decision, f, indent=2)
     meta = json.load(open(os.path.join(d, "board.json")))
