@@ -450,7 +450,7 @@ has "day shows the rule before" "$out" '"before": "closes with no rate"'
 has "day shows the rule after" "$out" '"after": "refused until a rate is set"'
 page=$("$GUILD" day --no-open)
 has "day writes the page" "$(cat "$page")" "Business rules: before and after"
-is "day on a quiet date has no quests" "$("$GUILD" day --json --date 2001-01-01 | python3 -c 'import json,sys;print(json.load(sys.stdin)["totals"]["quests"])')" "0"
+is "day keeps one page, today only" "$(basename "$page")" "day.html"
 
 is "report mode is off by default" "$("$GUILD" report)" "report mode: off"
 "$GUILD" report on >/dev/null

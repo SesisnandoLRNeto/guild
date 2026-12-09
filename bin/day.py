@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Call it a day: what the guild did today, as one page.
 
-  day.py [--date YYYY-MM-DD] --json                      the day's facts as JSON (for the skill)
-  day.py [--date YYYY-MM-DD] [--summary-file F] [--big SLUG] [--no-open]
-                                                         write ~/.guild/days/<date>.html and open it
+  day.py --json                                   today's facts as JSON (for the skill)
+  day.py [--summary-file F] [--big SLUG] [--no-open]
+                                                  write ~/.guild/day.html and open it
+
+Only today. The page is overwritten on every run; no past day is kept.
 
 A quest belongs to the day when events.log has a line for it on that date. The page holds:
 the day in short (written by the call-it-a-day skill), the big feature, every quest that
@@ -268,26 +270,22 @@ def page(data, summary=""):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="guild day", description="Call it a day: the day's work as one page.")
-    ap.add_argument("--date", default=date.today().isoformat())
     ap.add_argument("--json", action="store_true", help="print the day's facts as JSON and stop")
     ap.add_argument("--summary-file", help="a short text for 'The day in short'")
     ap.add_argument("--big", help="the quest slug to show as the big feature")
     ap.add_argument("--no-open", action="store_true", help="write the page but do not open it")
     a = ap.parse_args(argv)
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", a.date):
-        sys.exit("guild day: --date must be YYYY-MM-DD")
-    data = collect(a.date)
+    today = date.today().isoformat()
+    data = collect(today)
     if a.big:
         if a.big not in {q["slug"] for q in data["quests"]}:
-            sys.exit(f"guild day: {a.big} did not move on {a.date}")
+            sys.exit(f"guild day: {a.big} did not move today")
         data["big"] = a.big
     if a.json:
         print(json.dumps(data, indent=2))
         return
     summary = read_text(a.summary_file) if a.summary_file else ""
-    out_dir = os.path.join(GUILD_HOME, "days")
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, f"{a.date}.html")
+    path = os.path.join(GUILD_HOME, "day.html")   # one page, today only, overwritten each run
     with open(path, "w", encoding="utf-8") as f:
         f.write(page(data, summary))
     print(path)

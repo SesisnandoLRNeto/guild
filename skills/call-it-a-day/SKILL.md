@@ -10,7 +10,7 @@ One page at the end of the day, so the guildmaster sees what changed in the busi
 ## 1. Gather
 
 ```bash
-guild day --json            # today; add --date YYYY-MM-DD for another day
+guild day --json            # today only
 ```
 
 It returns the quests that have events today (title, state, ticket, PR, cost, trial), `rules` (each with `area`, `before`, `after`, `why`, `level`, from `rules.json` and the impact rows that say what it was before), `decisions` answered today, `big` (the quest with the most high-impact rows) and `open` (still waiting for tomorrow).
@@ -40,7 +40,7 @@ Facts only, from the JSON and the files. No praise, no filler.
 guild day --summary-file /tmp/day-summary.txt [--big <slug>]
 ```
 
-It writes `~/.guild/days/<date>.html` and opens it. Then tell the guildmaster in two or three lines: how many quests shipped, the big feature, the number of rule changes, and anything left open. Give the path of the page.
+It writes `~/.guild/day.html` (today only, overwritten each run, no past days kept) and opens it. Then tell the guildmaster in two or three lines: how many quests shipped, the big feature, the number of rule changes, and anything left open. Give the path of the page.
 
 ## Daily run
 
