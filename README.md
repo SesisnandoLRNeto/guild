@@ -112,6 +112,7 @@ guild up ~/Workspace
 | `guild cost [slug]` | Tokens, replies, time and dollars per quest |
 | `guild log [slug] [--since 7d] [--repo NAME]` | History: what ran, what it decided, what it cost |
 | `guild retro [--since 14d]` | The facts a retro needs: overruled calls, skipped trials, stalls, spend |
+| `guild day [--date D] [--json]` | Call it a day: one page with the quests that moved, the big feature, business rules before and after, and the decisions taken. The `call-it-a-day` skill adds a short summary |
 | `guild board open --html FILE [--decisions FILE] [--assets]` | Put a war table up and open it in the browser |
 | `guild board open [--quest NAME] [ID]` | No `--html`: start the war table if it is down and open board `ID` (or the docket) |
 | `guild board wait <id>` | Block until the guildmaster answers, then print the answer |
@@ -153,7 +154,7 @@ guild up ~/Workspace
 | `guild watch [secs]` | The sidebar renderer (the cockpit runs it for you) |
 | `guild edit [slug\|path]` | Your editor: a quest's worktree or any folder (with the file tree), one file, or your work root |
 
-Skills: `/campfire` (catch up: needs you, underway, next, landed), `trial` (the pre-PR gate) and `war-table` (decision boards and wrap-up reports).
+Skills: `/campfire` (catch up: needs you, underway, next, landed), `/call-it-a-day` (end-of-day page: what shipped, the big feature, business rules before and after), `trial` (the pre-PR gate) and `war-table` (decision boards and wrap-up reports).
 
 ## The war table
 

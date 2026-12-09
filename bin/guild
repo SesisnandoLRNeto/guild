@@ -171,6 +171,7 @@ guild cost [slug] [--active]        what each quest spent (tokens, replies, time
 guild log [slug] [--since 7d] [--repo NAME]
                                     the history: quests, decisions, trials, cost; one slug tells its whole story
 guild retro [--since 14d]           the facts a retro needs: overridden calls, skipped trials, stalls, spend
+guild day [--date D] [--json]       call it a day: today's quests, rule changes before/after, decisions, as one page
 guild calm on|off|status            draw a party walking through a forest instead of tool calls (opt-in)
 guild watch [seconds]               the cockpit sidebar: quests by repo, recent events (runs in a pane)
 guild edit [slug|path]              your editor with the file tree: a quest, a folder, or your work root
@@ -540,6 +541,7 @@ cmd_jira() {
 }
 
 cmd_retro() { GUILD_REPO="$GUILD_REPO" python3 "$GUILD_REPO/bin/ledger.py" retro "$@"; }
+cmd_day()   { GUILD_REPO="$GUILD_REPO" python3 "$GUILD_REPO/bin/day.py" "$@"; }
 
 cmd_doctor() { GUILD_TMUX_SOCKET="$SOCKET" GUILD_REPO="$GUILD_REPO" python3 "$GUILD_REPO/bin/doctor.py" "$@"; }
 
@@ -2198,6 +2200,7 @@ $(printf '%s\n' "$gaps" | sed 's/^/     - /')"
   cost) shift; cmd_cost "$@" ;;
   log) shift; cmd_log "$@" ;;
   retro) shift; cmd_retro "$@" ;;
+  day) shift; cmd_day "$@" ;;
   watch) shift; cmd_watch "$@" ;;
   edit) shift; cmd_edit "$@" ;;
   close) shift; [ $# -ge 1 ] || die "usage: guild close <slug> [--force]"; cmd_close "$@" ;;

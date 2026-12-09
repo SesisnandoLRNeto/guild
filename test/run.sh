@@ -440,6 +440,18 @@ is "retro counts the overruled call" "$(echo "$out" | python3 -c 'import json,sy
 is "retro counts the skipped trial" "$(echo "$out" | python3 -c 'import json,sys;print(json.load(sys.stdin)["totals"]["trials_skipped"])')" "1"
 is "retro keeps the ticket" "$(echo "$out" | python3 -c 'import json,sys;print(json.load(sys.stdin)["quests"][0]["ticket"])')" "ABC-1"
 
+# call it a day: a quest with an event today shows up with its rule change, before and after
+aq="$GUILD_HOME/quests/alpha"; [ -d "$aq" ] || aq=$(ls -d "$GUILD_HOME"/quests/_archive/alpha-* | tail -1)
+echo '{"rules":[{"area":"Closing a workstream","before":"closes with no rate","after":"refused until a rate is set","why":"ABC-1"}]}' > "$aq/rules.json"
+printf '%s\talpha\tdone\tday test\n' "$(date +%Y-%m-%dT%H:%M:%S)" >> "$GUILD_HOME/events.log"
+out=$("$GUILD" day --json)
+has "day lists the quest" "$out" '"slug": "alpha"'
+has "day shows the rule before" "$out" '"before": "closes with no rate"'
+has "day shows the rule after" "$out" '"after": "refused until a rate is set"'
+page=$("$GUILD" day --no-open)
+has "day writes the page" "$(cat "$page")" "Business rules: before and after"
+is "day on a quiet date has no quests" "$("$GUILD" day --json --date 2001-01-01 | python3 -c 'import json,sys;print(json.load(sys.stdin)["totals"]["quests"])')" "0"
+
 is "report mode is off by default" "$("$GUILD" report)" "report mode: off"
 "$GUILD" report on >/dev/null
 is "and can be switched on" "$("$GUILD" report)" "report mode: on"
