@@ -287,6 +287,17 @@ guild retro --since 14d
 
 It counts the things worth learning from: **where your call differed from the agent's recommendation**, trials that were skipped, quests that escalated more than once or stopped silently, very short briefs, and spend per model. The `retro` skill turns that into three to five lessons in `~/.guild/lessons.md`, each with its evidence and what to do differently.
 
+### Call it a day
+
+At the end of the day, run `/call-it-a-day` (or `guild day` for the facts only). It writes one page, `~/.guild/day.html`, in the guild look, for today only: the page is replaced on every run and no past day is kept. It shows:
+
+- the day's numbers: quests touched, shipped, rules changed, decisions, cost;
+- **The day in short**, written by the skill as labelled rows: today's focus, the big feature, what changed (each as before and now), what is still open and what to watch;
+- the big feature, every quest that moved (state, trial, ticket, PR, cost);
+- every business rule that changed, before and now, from the quests' `rules.json` and impact maps;
+- the decisions you took, with your choice in words and whether it matched the advice;
+- what is still open for tomorrow.
+
 The quartermaster reads that file before writing any brief, so a lesson written on Friday changes Monday's work. A lesson that stops showing up in the evidence gets removed.
 
 **Lessons need evidence.** A lesson is proposed with `guild lesson propose "<lesson>" --evidence "<quest>: <quote>" --evidence "<quest>: <quote>"`. It needs verbatim quotes from at least two different quests, and guild checks each quote really is in that quest's brief, report, trial, boards, your grade notes, events or session log. The proposal becomes a docket row; only what you accept reaches `lessons.md` (with its evidence), and a hook stops the quartermaster from writing that file by hand. `guild lessons` lists them all.
