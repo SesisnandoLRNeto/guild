@@ -112,6 +112,8 @@ guild up ~/Workspace
 | `guild cost [slug]` | Tokens, replies, time and dollars per quest |
 | `guild log [slug] [--since 7d] [--repo NAME]` | History: what ran, what it decided, what it cost |
 | `guild retro [--since 14d]` | The facts a retro needs: overruled calls, skipped trials, stalls, spend |
+| `guild listen [--to TAB] [--yes]` | Speak in English or Portuguese; the English is typed into the quartermaster or a quest after you confirm. See [Voice](#voice) |
+| `guild voice setup\|status\|text FILE` | Local speech: install check and model download, or an audio file to English as JSON |
 | `guild day [--json]` | Call it a day, today only (the page is overwritten each run): one page with the quests that moved, the big feature, business rules before and after, and the decisions taken. The `call-it-a-day` skill adds a short summary |
 | `guild board open --html FILE [--decisions FILE] [--assets]` | Put a war table up and open it in the browser |
 | `guild board open [--quest NAME] [ID]` | No `--html`: start the war table if it is down and open board `ID` (or the docket) |
@@ -301,6 +303,25 @@ At the end of the day, run `/call-it-a-day` (or `guild day` for the facts only).
 The quartermaster reads that file before writing any brief, so a lesson written on Friday changes Monday's work. A lesson that stops showing up in the evidence gets removed.
 
 **Lessons need evidence.** A lesson is proposed with `guild lesson propose "<lesson>" --evidence "<quest>: <quote>" --evidence "<quest>: <quote>"`. It needs verbatim quotes from at least two different quests, and guild checks each quote really is in that quest's brief, report, trial, boards, your grade notes, events or session log. The proposal becomes a docket row; only what you accept reaches `lessons.md` (with its evidence), and a hook stops the quartermaster from writing that file by hand. `guild lessons` lists them all.
+
+### Voice
+
+Talk to the guild in English or Portuguese. Whatever you speak, the agents get English.
+
+- `guild listen`: records from the Mac mic, stops when you pause (or on Enter), shows what it heard and the English, then types it into the quartermaster's tab after you press Enter. `--to <quest>` sends to a quest instead; `e` lets you edit first; `--yes` skips the question.
+- **prefix + v** in the cockpit opens a small popup that does the same for the tab you are in (a quest, or the quartermaster).
+- **The war table console** (`/console`) has a 🎙 button: tap, speak, tap again. The English lands in the message box and you press Send. The browser only allows the mic on localhost or https.
+
+How it works: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) hears the audio on your Mac and detects the language. When it is not English, the `claude` CLI (haiku) rewrites it as one clear English instruction and keeps ticket keys, PR numbers and code words; without claude, whisper's own `--translate` is used. Audio files are deleted right after. Each message sent is logged with both versions in `~/.guild/voice/log.jsonl`.
+
+Setup, once:
+
+```sh
+brew install whisper-cpp ffmpeg
+guild voice setup        # checks the tools and downloads the model (small, about 466 MB, to ~/.guild/voice/models)
+```
+
+macOS asks for mic access for your terminal app the first time. Settings live in `~/.guild/local/voice.json`: `model` (`small` by default; `base` is faster, `medium` hears better), `mic` (an avfoundation index or name; list them with `ffmpeg -f avfoundation -list_devices true -i ''`), `silence_db`, `silence_seconds`, `max_seconds`, `translate_with` (`claude` or `whisper`). `guild voice text <audio file>` prints the result as JSON, for other tools.
 
 ## Acceptance as checks (EDD)
 

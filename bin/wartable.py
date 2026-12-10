@@ -18,6 +18,7 @@ import os
 import re
 import socket
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -587,6 +588,7 @@ def save_upload(d, name, data):
 SKETCH_KINDS = ("task", "checklist", "architecture")
 SKETCH_QUEST = "quartermaster"          # the quartermaster's own boards, like `guild ask` with no quest
 SKETCH_MAX = 20 * 1024 * 1024
+VOICE_MAX = 8 * 1024 * 1024   # about 8 minutes of browser audio
 SKETCH_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>__TITLE__</title>
 <style>body{margin:0;padding:24px;font:16px/1.5 Georgia,serif}img{max-width:100%;border:1px solid #8a6a1e;background:#f4ead5}</style>
 </head><body><h1>__TITLE__</h1><p>__NOTE__</p><img src="__SRC__" alt="The guildmaster's sketch"></body></html>
@@ -1278,6 +1280,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, json.dumps({"did": did}), "application/json")
             except (ValueError, OSError, subprocess.SubprocessError) as e:
                 return self.send(200, json.dumps({"error": str(e)}), "application/json")
+        if path == "/voice":
+            # Speech to English for the console. Same header guard as the console; the audio never
+            # leaves this Mac (whisper.cpp), and the text is only returned, never sent anywhere.
+            if self.headers.get("X-Guild") != "voice":
+                return self.send(403, json.dumps({"error": "missing X-Guild header"}), "application/json")
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= VOICE_MAX:
+                return self.send(413, json.dumps({"error": "the recording is empty or too long"}), "application/json")
+            sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+            import voice
+            fd, tmp = tempfile.mkstemp(prefix="guild-voice-", suffix=".audio")
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(self.rfile.read(length))
+                return self.send(200, json.dumps(voice.understand(tmp), ensure_ascii=False), "application/json")
+            except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+                return self.send(200, json.dumps({"error": str(e)}), "application/json")
+            finally:
+                os.unlink(tmp)
         if path == "/sketch":
             # like the console: a header another web site cannot add, so a page elsewhere cannot post here
             if self.headers.get("X-Guild") != "sketch":

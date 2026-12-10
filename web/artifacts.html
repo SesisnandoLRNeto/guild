@@ -9,33 +9,53 @@
 <link rel="stylesheet" href="/realm.css">
 <script src="/realm.js"></script>
 <style>
-  /* Everything the fleet built for you. Pending until you approve, close or reject it. */
-  html:root body { max-width: 940px; }
-  .score { font-size: 14px; color: var(--dim); margin: 0 0 14px; }
-  .filter { margin: 0 0 16px; }
-  .filter button, .btns button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 999px; padding: 3px 12px; margin-right: 6px; cursor: pointer; }
-  .filter button.on { border-color: #b9770e; color: #e0a24a; }
-  .a { border: 1px solid var(--line); border-radius: 5px; padding: 12px 16px; margin: 0 0 10px; }
-  html.realm .a { background: linear-gradient(180deg, #241d2b, #17121c); border-color: #4a3f52; }
-  .a h3, html.realm .a h3 { margin: 0 0 4px; font-size: 16px; font-variant: normal; text-transform: none; letter-spacing: 0; }
-  .a h3::before, html.realm .a h3::before { content: none; display: none; }
-  .meta { font-size: 12.5px; color: var(--dim); margin: 2px 0 8px; }
-  .tag { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; margin-right: 6px; color: #b9770e; }
-  .tag.approved { color: #8fcf6a; } .tag.rejected { color: #ff7a66; } .tag.closed { color: var(--dim); }
-  .btns button[data-s=approved]:hover { border-color: #5f9b4a; color: #8fcf6a; }
-  .btns button[data-s=rejected]:hover { border-color: #c0392b; color: #ff7a66; }
-  .reason { font-size: 13.5px; margin: 4px 0; }
-  textarea { display: none; box-sizing: border-box; width: 100%; margin-top: 8px; font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: rgba(0,0,0,.2); color: inherit; }
+  /* Everything the fleet built for you. Pending until you approve, close or reject it. The realm look, like the docket. */
+  * { box-sizing: border-box; }
+  body { font: 16px/1.45 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; padding: 12px 16px 32px; }
+  main { max-width: 1180px; margin: 0 auto; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 16px; }
+  .score { font-size: 14px; color: var(--rm-dim); margin: 0; flex: 1; font-style: italic; }
+  .score b { color: var(--rm-gold-2); font-style: normal; }
+  .filter { display: flex; flex-wrap: wrap; gap: 6px; }
+  .filter .rm-chip { cursor: pointer; background: transparent; font-family: inherit; text-transform: capitalize; }
+  #list { display: flex; flex-direction: column; gap: 14px; }
+  .a { padding: 16px 20px 14px 22px; }
+  .a h3 { margin: 0 0 4px; font-size: 19px; font-variant: small-caps; letter-spacing: .04em; text-transform: none; }
+  .a h3::before { content: none; display: none; }
+  .a h3 a { color: var(--rm-gold-2); text-decoration: none; }
+  .a h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .meta { font-size: 13px; color: var(--rm-dim); margin: 2px 0 12px; }
+  .tag { display: inline-block; font: 600 11px/1.6 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; letter-spacing: .1em;
+         text-transform: uppercase; padding: 0 7px; border-radius: 3px; border: 1px solid #8a6a1e; color: #f0c75a; margin-right: 8px; }
+  .tag.approved { color: var(--rm-ok); border-color: #3f6a2c; } .tag.rejected { color: #ff8a72; border-color: var(--rm-blood); }
+  .tag.closed { color: var(--rm-dim); border-color: var(--rm-line); }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .btns .rm-btn, html.realm .btns a.rm-btn, html.realm .btns a.rm-btn:visited { padding: 6px 16px; font-size: 14px; text-decoration: none; color: #2a1d14; }
+  .btns .rm-chip { cursor: pointer; background: transparent; font-family: inherit; font-size: 13px; padding: 5px 14px; }
+  .btns .rm-chip[data-s=approved]:hover { border-color: #3f6a2c; color: var(--rm-ok); }
+  .btns .rm-chip[data-s=rejected]:hover { border-color: var(--rm-blood); color: #ff8a72; }
+  .reason { font-size: 14px; margin: 0 0 10px; font-style: italic; }
+  textarea { display: none; width: 100%; margin-top: 10px; font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--rm-line);
+             border-radius: 3px; background: rgba(0, 0, 0, .35); color: inherit; }
   .a.rejecting textarea { display: block; }
-  .err { color: #ff7a66; font-size: 13px; margin-top: 4px; }
-  .empty { color: var(--dim); font-style: italic; }
+  .err { color: #ff8a72; font-size: 13px; margin-top: 4px; }
+  .empty { color: var(--rm-dim); font-style: italic; padding: 16px 20px; margin: 0; }
 </style>
 </head>
 <body>
-<h1>Artifacts to review</h1>
-<p class="score" id="score"></p>
-<div class="filter" id="filter"></div>
-<div id="list"></div>
+<main>
+  <section class="rm-hero rm-frame" aria-label="Artifacts to review">
+    <div>
+      <p class="rm-kicker">The war table</p>
+      <h1 class="rm-title">The Archive</h1>
+      <div class="rm-rule"></div>
+      <p class="rm-sub">Everything the fleet built for you: docs, boards, reports and pages. Each one waits here until you approve, close or reject it.</p>
+      <nav class="rm-nav"><a href="/"><span class="gi-icon gi-scroll" aria-hidden="true"></span>The docket</a><a href="/campaign"><span class="gi-icon gi-map" aria-hidden="true"></span>The campaign</a><a href="/boards"><span class="gi-icon gi-flag" aria-hidden="true"></span>The notice wall</a><a href="/console"><span class="gi-icon gi-staff" aria-hidden="true"></span>The console</a></nav>
+    </div>
+  </section>
+  <div class="bar"><p class="score" id="score"></p><div class="filter" id="filter" role="group" aria-label="Show"></div></div>
+  <div id="list"></div>
+</main>
 <script>
 const STATES = ["pending", "approved", "closed", "rejected", "all"];
 let current = "pending";
@@ -52,13 +72,13 @@ async function mark(id, status, reason) {
 }
 function card(e) {
   const d = document.createElement("div");
-  d.className = "a"; d.dataset.id = e.id;
+  d.className = "a rm-frame"; d.dataset.id = e.id;
   const pending = e.status === "pending";
   d.innerHTML = `<h3><a href="${esc(e.href)}" target="_blank" rel="noopener">${esc(e.title)}</a></h3>
     <div class="meta"><span class="tag ${esc(e.status)}">${esc(e.status)}</span>${esc(e.kind)} · ${esc(e.source)}${e.ticket ? " · " + esc(e.ticket) : ""} · ${age(e.created_at)} ago · ${esc(e.id)}</div>
     ${e.reason ? `<div class="reason">Reason: ${esc(e.reason)}</div>` : ""}
-    <div class="btns"><a href="${esc(e.href)}" target="_blank" rel="noopener"><button type="button">Open</button></a>
-    ${pending ? `<button type="button" data-s="approved">Approve</button><button type="button" data-s="closed">Close</button><button type="button" data-s="rejected">Reject</button>` : ""}</div>
+    <div class="btns"><a class="rm-btn" href="${esc(e.href)}" target="_blank" rel="noopener">Open</a>
+    ${pending ? `<button type="button" class="rm-chip" data-s="approved">Approve</button><button type="button" class="rm-chip" data-s="closed">Close</button><button type="button" class="rm-chip" data-s="rejected">Reject</button>` : ""}</div>
     <textarea placeholder="Why is this rejected? A reason is required."></textarea><div class="err"></div>`;
   const ta = d.querySelector("textarea"), err = d.querySelector(".err");
   d.querySelectorAll("button[data-s]").forEach(b => b.onclick = async () => {
@@ -74,13 +94,14 @@ function card(e) {
 }
 async function load() {
   const j = await (await fetch("/artifacts.json?status=" + current)).json();
-  document.getElementById("score").textContent = j.counts.pending + " pending, " + j.counts.approved + " approved, " + j.counts.closed + " closed, " + j.counts.rejected + " rejected";
+  const c = j.counts;
+  document.getElementById("score").innerHTML = `<b>${c.pending}</b> pending · <b>${c.approved}</b> approved · <b>${c.closed}</b> closed · <b>${c.rejected}</b> rejected`;
   const f = document.getElementById("filter");
-  f.innerHTML = STATES.map(s => `<button type="button" data-f="${s}" class="${s === current ? "on" : ""}">${s}</button>`).join("");
+  f.innerHTML = STATES.map(s => `<button type="button" class="rm-chip" data-f="${s}" aria-pressed="${s === current}">${s}</button>`).join("");
   f.querySelectorAll("button").forEach(b => b.onclick = () => { current = b.dataset.f; load(); });
   const list = document.getElementById("list");
   list.innerHTML = "";
-  if (!j.items.length) list.innerHTML = '<p class="empty">Nothing here. Everything built has been reviewed.</p>';
+  if (!j.items.length) list.innerHTML = '<p class="empty rm-frame">Nothing here. Everything built has been reviewed.</p>';
   j.items.forEach(e => list.appendChild(card(e)));
 }
 load();

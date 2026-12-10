@@ -2083,6 +2083,46 @@ has "only listed keys can be pressed" "$(curl -s -X POST -H 'X-Guild: console' h
 has "a listed key is pressed" "$(curl -s -X POST -H 'X-Guild: console' http://127.0.0.1:$PORT/console/send -d '{"tab":"qm-ctest","key":"esc"}')" "pressed esc"
 has "a tab that is not open is refused" "$(curl -s -X POST -H 'X-Guild: console' http://127.0.0.1:$PORT/console/send -d '{"tab":"nope","text":"x"}')" "nope has no open tab"
 has "a name with odd characters is refused" "$(curl -s "http://127.0.0.1:$PORT/console/screen?tab=..%2Fetc")" "no such tab"
+
+# voice: speech in English or Portuguese becomes English, with stub whisper and claude
+mkdir -p "$TMP/vstub" "$GUILD_HOME/voice/models"; : > "$GUILD_HOME/voice/models/ggml-small.bin"
+cat > "$TMP/vstub/whisper-cli" <<'STUB'
+#!/bin/sh
+# a tiny whisper: language from FAKE_LANG, text from FAKE_SAID; -tr gives whisper's own English
+of=""; tr=""; while [ $# -gt 0 ]; do case "$1" in -of) of="$2"; shift ;; -tr) tr=1 ;; esac; shift; done
+text="$FAKE_SAID"; [ -n "$tr" ] && text="whisper english: $FAKE_SAID"
+printf '{"result":{"language":"%s"},"transcription":[{"text":" %s [BLANK_AUDIO]"}]}' "$FAKE_LANG" "$text" > "$of.json"
+STUB
+cat > "$TMP/vstub/claude" <<'STUB'
+#!/bin/sh
+echo "Review PR 385 and tell me when it is done."
+STUB
+chmod +x "$TMP/vstub/whisper-cli" "$TMP/vstub/claude"
+has "voice needs its own header, so another site cannot use the mic route" "$(curl -s -X POST --data-binary x http://127.0.0.1:$PORT/voice)" "missing X-Guild header"
+if command -v ffmpeg >/dev/null; then
+  ffmpeg -hide_banner -loglevel error -f lavfi -i "sine=frequency=440:duration=1" "$TMP/v.wav"
+  vt() { PATH="$TMP/vstub:$PATH" FAKE_LANG="$1" FAKE_SAID="$2" "$GUILD" voice text "$TMP/v.wav"; }
+  out=$(vt pt "revisa o PR 385 e me avisa")
+  has "portuguese speech is kept as heard" "$out" '"heard": "revisa o PR 385 e me avisa"'
+  has "and sent as english, rewritten by claude" "$out" '"english": "Review PR 385 and tell me when it is done."'
+  has "the translator is named" "$out" '"translated_by": "claude"'
+  out=$(vt en "run the tests on fox")
+  has "english speech goes through as is" "$out" '"english": "run the tests on fox", "translated_by": ""'
+  rm "$TMP/vstub/claude"
+  out=$(vt pt "roda os testes")
+  has "without claude, whisper translates" "$out" '"english": "whisper english: roda os testes", "translated_by": "whisper"'
+  out=$(curl -s -X POST -H "X-Guild: voice" --data-binary @"$TMP/v.wav" http://127.0.0.1:$PORT/voice)
+  has "the war table turns a recording into text (no stub on its PATH: a clear error, never a crash)" "$out" '"error"'
+  python3 - "$REPO" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1] + "/bin")
+import voice
+voice.send("qm-ctest", "voice says hello", "voz diz oi", "pt")
+PY
+  sleep 1.5
+  has "a spoken message reaches the tab" "$(curl -s "http://127.0.0.1:$PORT/console/screen?tab=qm-ctest")" "voice says hello"
+  has "and the log keeps both versions" "$(cat "$GUILD_HOME/voice/log.jsonl")" '"heard": "voz diz oi", "sent": "voice says hello"'
+fi
 calm=$(python3 - "$REPO" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1] + "/bin")

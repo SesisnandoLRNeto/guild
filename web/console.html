@@ -48,6 +48,9 @@
              background: rgba(0, 0, 0, .4); color: var(--rm-text); color-scheme: dark; font-size: 16px; line-height: 1.35; font-family: inherit; }   /* 16px: iOS does not zoom in */
   textarea:focus { outline: none; border-color: var(--rm-gold); }
   #send { min-height: 44px; font-size: 16px; }
+  #mic { min-height: 44px; min-width: 48px; font-size: 18px; }
+  #mic.rec { border-color: #e0574f; box-shadow: 0 0 12px #e0574f; animation: micpulse 1s ease-in-out infinite alternate; }
+  @keyframes micpulse { from { opacity: .6; } to { opacity: 1; } }
   #msg { font-size: 13px; font-style: italic; color: var(--rm-dim); min-height: 18px; margin-top: 6px; }
   #msg.err { color: #ff8a72; font-style: normal; }
 </style>
@@ -80,6 +83,7 @@
     </div>
     <div class="row">
       <textarea id="text" rows="1" placeholder="Message" aria-label="Message"></textarea>
+      <button type="button" id="mic" class="rm-btn" title="Speak English or Portuguese. Tap again to stop. The English lands in the box; you press Send." aria-label="Speak">🎙</button>
       <button type="button" id="send" class="rm-btn">Send</button>
     </div>
     <div id="msg"></div>
@@ -157,6 +161,33 @@ document.querySelector(".keys").addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-key]"); if (!b) return;
   const d = await post({ key: b.dataset.key });
   say(d.error || d.did, !!d.error); setTimeout(loadScreen, 500);
+});
+// Voice: record here, the war table runs whisper on this Mac, the English fills the box.
+let rec = null;
+$("#mic").addEventListener("click", async () => {
+  if (rec) { rec.stop(); return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) { say("No microphone here. The browser allows it only on localhost or https.", true); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { say("Microphone blocked. Allow it for this page.", true); return; }
+  const chunks = [];
+  rec = new MediaRecorder(stream);
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop());
+    $("#mic").classList.remove("rec"); rec = null;
+    say("Listening done. Turning it into English…");
+    try {
+      const blob = new Blob(chunks, { type: chunks[0] ? chunks[0].type : "audio/webm" });
+      const r = await fetch("/voice", { method: "POST", headers: { "X-Guild": "voice", "Content-Type": blob.type || "audio/webm" }, body: blob });
+      const d = await r.json();
+      if (d.error) { say(d.error, true); return; }
+      if (!d.english) { say("I heard nothing. Try again closer to the mic.", true); return; }
+      const t = $("#text"); t.value = (t.value.trim() ? t.value.trim() + " " : "") + d.english; grow(); t.focus();
+      say(d.lang && d.lang !== "en" ? `Heard (${d.lang}): ${d.heard}. Check the English, then Send.` : "Check it, then Send.");
+    } catch (e) { say("Voice failed: cannot reach the war table.", true); }
+  };
+  rec.start(); $("#mic").classList.add("rec"); say("Listening… tap 🎙 again to stop.");
 });
 function grow() { const t = $("#text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, innerHeight * .4) + "px"; }
 $("#text").addEventListener("input", grow);

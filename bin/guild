@@ -176,6 +176,8 @@ guild artifact add <url|path> --title T --kind K [--source S] [--ticket KEY]   r
 guild artifact list [--all | --status S]   pending ones by default; open <id> shows one
 guild artifact approve|close <id> [reason] | reject <id> "<reason>"   a reject needs its reason; each change is an event
 guild day [--json]                  call it a day: today's quests, rule changes before/after, decisions, as one page
+guild listen [--to TAB] [--yes]     speak (English or Portuguese); the English is typed into the qm or a quest (asks first)
+guild voice setup|status|text FILE  local speech (whisper.cpp): install check, model download, audio file to English
 guild calm on|off|status            draw a party walking through a forest instead of tool calls (opt-in)
 guild watch [seconds]               the cockpit sidebar: quests by repo, recent events (runs in a pane)
 guild edit [slug|path]              your editor with the file tree: a quest, a folder, or your work root
@@ -2209,6 +2211,8 @@ $(printf '%s\n' "$gaps" | sed 's/^/     - /')"
   log) shift; cmd_log "$@" ;;
   retro) shift; cmd_retro "$@" ;;
   day) shift; cmd_day "$@" ;;
+  listen) shift; GUILD_HOME="$GUILD_HOME" python3 "$GUILD_REPO/bin/voice.py" listen "$@" ;;
+  voice) shift; GUILD_HOME="$GUILD_HOME" python3 "$GUILD_REPO/bin/voice.py" "$@" ;;
   artifact|artifacts) shift; python3 "$GUILD_REPO/bin/artifacts.py" "$@" ;;
   watch) shift; cmd_watch "$@" ;;
   edit) shift; cmd_edit "$@" ;;
