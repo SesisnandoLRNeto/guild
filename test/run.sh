@@ -294,12 +294,6 @@ is "with a wrap-up and scenarios, done goes through" "$(cut -f1 "$GUILD_HOME/que
 art=$("$GUILD" artifact list)
 has "done registered the report as a pending artifact" "$art" "report.md"
 has "and the wrap-up board" "$art" "wrapup"
-# a broken registry must never stop a quest from finishing
-mkdir -p "$GUILD_HOME/artifacts.json/x" "$GUILD_HOME/artifacts.json.bad/x"
-echo x | "$GUILD" quest regq --repo "$REPO_A" >/dev/null 2>&1
-"$GUILD" status regq done "nothing to ship" >/dev/null 2>&1; code=$?
-is "done still works when the registry cannot be written" "$code:$(cut -f1 "$GUILD_HOME/quests/regq/status")" "0:done"
-"$GUILD" close regq --force >/dev/null 2>&1
 rm -rf "$GUILD_HOME/artifacts.json" "$GUILD_HOME/artifacts.json.bad"
 # the reel: what the quest did, as scenes the pixel-art player tells
 reel=$(curl -s "http://127.0.0.1:$PORT/q/alpha/reel.json")
@@ -314,6 +308,12 @@ has "an adventurer's reel.json tells it in its own words" "$reel" "Nobody could 
 has "and adds its own scenes" "$reel" "One more thing."
 is "an unknown quest has no reel" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/q/nope/reel.json")" "404"
 has "done announces the wrap-up" "$(tail -3 "$GUILD_HOME/events.log")" "wrap-up ready"
+# a broken registry must never stop a quest from finishing
+mkdir -p "$GUILD_HOME/artifacts.json/x" "$GUILD_HOME/artifacts.json.bad/x"
+echo x | "$GUILD" quest regq --repo "$REPO_A" >/dev/null 2>&1
+"$GUILD" status regq done "nothing to ship" >/dev/null 2>&1; code=$?
+is "done still works when the registry cannot be written" "$code:$(cut -f1 "$GUILD_HOME/quests/regq/status")" "0:done"
+"$GUILD" close regq --force >/dev/null 2>&1
 before=$(grep -c "wrap-up ready" "$GUILD_HOME/events.log")
 out=$("$GUILD" status alpha done "shipped it" 2>&1)
 has "the same done again is a no-op" "$out" "nothing new to announce"
