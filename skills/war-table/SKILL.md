@@ -183,6 +183,10 @@ How to write it (the guildmaster's model is a run sheet a colleague could follow
 - **Known gaps** are what the guildmaster should not report as bugs, each with why and where it is tracked.
 - Plain B1 English, no emojis, no em dashes.
 
+## Artifacts you publish outside guild
+
+Every claude.ai artifact or doc you publish is registered at once, so the guildmaster can review it: `guild artifact add <url> --title "<title>" --kind claude-artifact|doc`. Wrap-up boards, findings and reports register themselves; boards that only ask a question are not artifacts.
+
 ## The guild's voice
 
 The war table is a guild hall, and every page speaks like one. The vocabulary (`bin/lore.py`, `guild lore`): the guildmaster rules; the quartermaster sends parties out; the adventurers are classes by model (an Oracle on Fable, an Archmage on Opus, a Knight on Sonnet, a Scout on Haiku); helpers are squires; the behaviour validator is the Inquisitor. Trouble has a face: an orc for a failure, a troll for a block, goblins for red tests, a skull for a quest that stopped without a tale. Places are stages: the tavern (to do), the road (working), the oracle (your call), the castle gate (PR in review), the treasury (merged).

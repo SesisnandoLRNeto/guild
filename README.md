@@ -392,6 +392,20 @@ The Library is your second brain inside guild: a folder of markdown notes, and a
 
 Privacy: the notes, the graph and the page live in the library home (`~/.guild/library` by default, set in `~/.guild/local/library.json`, see `config/library.example.json`). They never go into this repo, and `/library` is not served on the remote war table.
 
+## The artifact registry
+
+Everything the fleet builds for you (a claude.ai artifact or doc, a wrap-up, a scout's findings, an investigation report, the day page) gets a review status in `~/.guild/artifacts.json`: **pending** until you mark it **approved** (to be shared), **closed** or **rejected** (a reason is required).
+
+```sh
+guild artifact                       # the war table page: every pending artifact, with Open, Approve, Close, Reject
+guild artifact list [--all | --status rejected]   # in the terminal; pending only by default
+guild artifact open <id>             # one artifact
+guild artifact approve <id> | close <id> [reason] | reject <id> "<reason>"
+guild artifact add <url|path> --title "..." --kind claude-artifact [--source <quest>] [--ticket KEY]
+```
+
+Kinds: `claude-artifact`, `doc`, `board`, `wrapup`, `plan`, `report`, `page`, `other`. The same location is never added twice. Guild registers by itself the wrap-up, `findings.md` and `report.md` when a quest reports done, and the day page when `guild day` runs. Boards that only ask a question are not artifacts. The quartermaster and the quests register anything they publish outside guild with `guild artifact add`. Every status change is a line in `events.log` (kind `artifact`), so the quartermaster hears it from `guild wait`.
+
 ## Housekeeping
 
 Once a month the war table server runs `guild tidy`: events older than 30 days move from `events.log` to `events/YYYY-MM.log` (the readers' byte cursors are shifted, so nothing is replayed or missed, and history, the retro and lessons read the monthly files too), and quests closed more than 60 days ago get their boards and screenshots packed into `files.tar.gz`, keeping meta, costs, grades and certificates as they are. It also prints one lore line: how many lessons and vision lines are stale, the duplicate pairs, and the most tokens a quest loads on one repo. `guild tidy --dry-run` shows what it would do.

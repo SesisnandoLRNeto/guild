@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en" class="realm rm-dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Artifacts to review</title>
+<link rel="stylesheet" href="/icons.css">
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/realm.css">
+<script src="/realm.js"></script>
+<style>
+  /* Everything the fleet built for you. Pending until you approve, close or reject it. */
+  html:root body { max-width: 940px; }
+  .score { font-size: 14px; color: var(--dim); margin: 0 0 14px; }
+  .filter { margin: 0 0 16px; }
+  .filter button, .btns button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 999px; padding: 3px 12px; margin-right: 6px; cursor: pointer; }
+  .filter button.on { border-color: #b9770e; color: #e0a24a; }
+  .a { border: 1px solid var(--line); border-radius: 5px; padding: 12px 16px; margin: 0 0 10px; }
+  html.realm .a { background: linear-gradient(180deg, #241d2b, #17121c); border-color: #4a3f52; }
+  .a h3, html.realm .a h3 { margin: 0 0 4px; font-size: 16px; font-variant: normal; text-transform: none; letter-spacing: 0; }
+  .a h3::before, html.realm .a h3::before { content: none; display: none; }
+  .meta { font-size: 12.5px; color: var(--dim); margin: 2px 0 8px; }
+  .tag { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; margin-right: 6px; color: #b9770e; }
+  .tag.approved { color: #8fcf6a; } .tag.rejected { color: #ff7a66; } .tag.closed { color: var(--dim); }
+  .btns button[data-s=approved]:hover { border-color: #5f9b4a; color: #8fcf6a; }
+  .btns button[data-s=rejected]:hover { border-color: #c0392b; color: #ff7a66; }
+  .reason { font-size: 13.5px; margin: 4px 0; }
+  textarea { display: none; box-sizing: border-box; width: 100%; margin-top: 8px; font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: rgba(0,0,0,.2); color: inherit; }
+  .a.rejecting textarea { display: block; }
+  .err { color: #ff7a66; font-size: 13px; margin-top: 4px; }
+  .empty { color: var(--dim); font-style: italic; }
+</style>
+</head>
+<body>
+<h1>Artifacts to review</h1>
+<p class="score" id="score"></p>
+<div class="filter" id="filter"></div>
+<div id="list"></div>
+<script>
+const STATES = ["pending", "approved", "closed", "rejected", "all"];
+let current = "pending";
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function age(iso) {
+  const m = Math.max(0, (Date.now() - new Date(iso).getTime()) / 60000);
+  return m < 60 ? Math.round(m) + " min" : m < 1440 ? Math.round(m / 60) + " h" : Math.round(m / 1440) + " d";
+}
+async function mark(id, status, reason) {
+  const r = await fetch("/artifacts/mark", { method: "POST", headers: { "X-Guild": "artifacts", "Content-Type": "application/json" },
+    body: JSON.stringify({ id, status, reason }) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || "failed");
+}
+function card(e) {
+  const d = document.createElement("div");
+  d.className = "a"; d.dataset.id = e.id;
+  const pending = e.status === "pending";
+  d.innerHTML = `<h3><a href="${esc(e.href)}" target="_blank" rel="noopener">${esc(e.title)}</a></h3>
+    <div class="meta"><span class="tag ${esc(e.status)}">${esc(e.status)}</span>${esc(e.kind)} · ${esc(e.source)}${e.ticket ? " · " + esc(e.ticket) : ""} · ${age(e.created_at)} ago · ${esc(e.id)}</div>
+    ${e.reason ? `<div class="reason">Reason: ${esc(e.reason)}</div>` : ""}
+    <div class="btns"><a href="${esc(e.href)}" target="_blank" rel="noopener"><button type="button">Open</button></a>
+    ${pending ? `<button type="button" data-s="approved">Approve</button><button type="button" data-s="closed">Close</button><button type="button" data-s="rejected">Reject</button>` : ""}</div>
+    <textarea placeholder="Why is this rejected? A reason is required."></textarea><div class="err"></div>`;
+  const ta = d.querySelector("textarea"), err = d.querySelector(".err");
+  d.querySelectorAll("button[data-s]").forEach(b => b.onclick = async () => {
+    const s = b.dataset.s;
+    err.textContent = "";
+    if (s === "rejected") {
+      if (!d.classList.contains("rejecting")) { d.classList.add("rejecting"); ta.focus(); return; }
+      if (!ta.value.trim()) { err.textContent = "Write the reason first."; return; }
+    }
+    try { await mark(e.id, s, s === "rejected" ? ta.value.trim() : ""); load(); } catch (x) { err.textContent = x.message; }
+  });
+  return d;
+}
+async function load() {
+  const j = await (await fetch("/artifacts.json?status=" + current)).json();
+  document.getElementById("score").textContent = j.counts.pending + " pending, " + j.counts.approved + " approved, " + j.counts.closed + " closed, " + j.counts.rejected + " rejected";
+  const f = document.getElementById("filter");
+  f.innerHTML = STATES.map(s => `<button type="button" data-f="${s}" class="${s === current ? "on" : ""}">${s}</button>`).join("");
+  f.querySelectorAll("button").forEach(b => b.onclick = () => { current = b.dataset.f; load(); });
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  if (!j.items.length) list.innerHTML = '<p class="empty">Nothing here. Everything built has been reviewed.</p>';
+  j.items.forEach(e => list.appendChild(card(e)));
+}
+load();
+</script>
+</body>
+</html>

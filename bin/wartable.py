@@ -1135,6 +1135,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                           "No library page yet. Run <code>guild library refresh</code>.</p>")
                 with open(page, encoding="utf-8") as f:
                     return self.send(200, f.read())
+            if path in ("/artifacts", "/artifacts.json") or path.startswith("/artifacts/open/"):   # the review registry
+                sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+                import artifacts
+                if path == "/artifacts":
+                    return self.send(200, open(os.path.join(WEB, "artifacts.html")).read())
+                if path == "/artifacts.json":
+                    st = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("status", ["pending"])[0]
+                    if st not in artifacts.STATUSES + ("all",):
+                        st = "pending"
+                    return self.send(200, json.dumps(artifacts.page_data(self.server.server_address[1], st)), "application/json")
+                if isinstance(self, RemoteHandler):         # files stay on this Mac
+                    return self.send(404, "not here")
+                entry = artifacts.find(path.rsplit("/", 1)[1])
+                target = artifacts.file_path(entry) if entry and not entry["location"].startswith("http") else None
+                if not target:
+                    return self.send(404, "no such artifact, or its file is gone")
+                with open(target, "rb") as f:
+                    raw = f.read()
+                if target.endswith(".md"):
+                    body = ("<!doctype html><meta charset=utf-8><title>" + _html.escape(entry["title"]) + "</title><body>"
+                            + md_to_html(raw.decode("utf-8", "replace")))
+                    return self.send(200, themed(body.encode("utf-8")))
+                if target.endswith(".html"):
+                    return self.send(200, raw)
+                return self.send(200, raw, "text/plain; charset=utf-8")
             if path == "/sketch":          # draw on a tablet, send it to the quartermaster
                 return self.send(200, open(os.path.join(WEB, "sketch.html")).read())
             if path == "/campaign":        # the campaign board: every agent and ticket, as a kanban
@@ -1279,6 +1304,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, json.dumps({"ok": True}), "application/json")
             except Exception as e:
                 return self.send(500, json.dumps({"error": str(e)}), "application/json")
+        if path == "/artifacts/mark":
+            # like the console: a header another web site cannot add, so a page elsewhere cannot change a status
+            if self.headers.get("X-Guild") != "artifacts":
+                return self.send(403, json.dumps({"error": "missing X-Guild header"}), "application/json")
+            sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+            import artifacts
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                e = artifacts.set_status(str(body.get("id", "")), str(body.get("status", "")), str(body.get("reason", "")))
+                return self.send(200, json.dumps({"ok": True, "status": e["status"]}), "application/json")
+            except ValueError as err:
+                return self.send(400, json.dumps({"error": str(err)}), "application/json")
         if path == "/shepherd/adopt":
             length = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(length) or b"{}")

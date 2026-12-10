@@ -239,6 +239,7 @@ section "wrap-up gate"
 # alpha has commits by now, so "done" owes a report.
 out=$("$GUILD" status alpha done "shipped it" 2>&1); has "a code quest cannot just say done" "$out" "wrap-up board"
 hasnt "and it did not become done" "$(cut -f1 "$GUILD_HOME/quests/alpha/status")" "done"
+printf "# Report\n" > "$GUILD_HOME/quests/alpha/report.md"
 out=$("$GUILD" status alpha done "docs only" --no-wrapup 2>&1)
 is "--no-wrapup is an explicit way out" "$(cut -f1 "$GUILD_HOME/quests/alpha/status")" "done"
 has "and it is recorded" "$(cut -f2 "$GUILD_HOME/quests/alpha/status")" "no wrap-up"
@@ -290,6 +291,9 @@ cat > "$GUILD_HOME/quests/alpha/scenarios.json" <<'JSON'
 JSON
 "$GUILD" status alpha done "shipped it" >/dev/null 2>&1
 is "with a wrap-up and scenarios, done goes through" "$(cut -f1 "$GUILD_HOME/quests/alpha/status")" "done"
+art=$("$GUILD" artifact list)
+has "done registered the report as a pending artifact" "$art" "report.md"
+has "and the wrap-up board" "$art" "wrapup"
 # the reel: what the quest did, as scenes the pixel-art player tells
 reel=$(curl -s "http://127.0.0.1:$PORT/q/alpha/reel.json")
 has "the reel opens on the quest" "$reel" '"kind": "title"'
@@ -2155,6 +2159,11 @@ section "bug quests and scouts"
 while IFS= read -r line; do
   case "$line" in "ok "*) ok "${line#ok }" ;; "FAIL "*) bad "${line#FAIL }" ;; *) bad "quest_kinds test said: $line" ;; esac
 done < <(mkdir -p "$TMP/kinds/local" && GUILD_HOME="$TMP/kinds" python3 "$REPO/test/quest_kinds.py" "$REPO" 2>&1)
+
+section "artifact registry"
+while IFS= read -r line; do
+  case "$line" in "ok "*) ok "${line#ok }" ;; "FAIL "*) bad "${line#FAIL }" ;; *) bad "artifacts test said: $line" ;; esac
+done < <(mkdir -p "$TMP/art" && GUILD_HOME="$TMP/art" python3 "$REPO/test/artifacts_test.py" "$REPO" 2>&1)
 
 # ── quest emails ──────────────────────────────────────────────────────────────
 run_notify_email

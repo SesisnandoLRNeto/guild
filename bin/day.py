@@ -342,6 +342,8 @@ def main(argv=None):
     path = os.path.join(GUILD_HOME, "day.html")   # one page, today only, overwritten each run
     with open(path, "w", encoding="utf-8") as f:
         f.write(page(data, summary))
+    import artifacts  # noqa: E402
+    artifacts.register_day(path, today)
     print(path)
     if not a.no_open and sys.platform == "darwin":
         subprocess.run(["open", path], check=False)

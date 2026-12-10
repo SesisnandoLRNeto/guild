@@ -171,6 +171,10 @@ guild cost [slug] [--active]        what each quest spent (tokens, replies, time
 guild log [slug] [--since 7d] [--repo NAME]
                                     the history: quests, decisions, trials, cost; one slug tells its whole story
 guild retro [--since 14d]           the facts a retro needs: overridden calls, skipped trials, stalls, spend
+guild artifact [open]               every artifact the fleet built that you have not reviewed: one page, with Approve, Close, Reject
+guild artifact add <url|path> --title T --kind K [--source S] [--ticket KEY]   register one (claude.ai artifact or doc, report, page)
+guild artifact list [--all | --status S]   pending ones by default; open <id> shows one
+guild artifact approve|close <id> [reason] | reject <id> "<reason>"   a reject needs its reason; each change is an event
 guild day [--json]                  call it a day: today's quests, rule changes before/after, decisions, as one page
 guild calm on|off|status            draw a party walking through a forest instead of tool calls (opt-in)
 guild watch [seconds]               the cockpit sidebar: quests by repo, recent events (runs in a pane)
@@ -1595,6 +1599,10 @@ $(printf '%s\n' "$problems" | sed 's/^/     - /')
   [ "$state" = working ] && rm -f "$(qdir "$slug")/paused"
   printf '%s\t%s\t%s\n' "$state" "$note" "$(now)" > "$(qdir "$slug")/status"
   event "$slug" "$state" "$note"
+  # What this quest built for the guildmaster joins the review registry (never blocks a done).
+  if [ "$state" = done ]; then
+    python3 "$GUILD_REPO/bin/artifacts.py" register-done "$slug" ${GUILD_NO_WRAPUP:+--no-wrapup} >/dev/null 2>&1 || true
+  fi
   # A housekeeping fix joins the wrap-up of the quest that opened the PR. That page is not
   # reopened: the guildmaster sees it there next time, with the rule changes marked.
   if [ "$state" = done ] && [ -n "$light_why" ] && [ -z "$(wrapup_of "$slug")" ]; then
@@ -2201,6 +2209,7 @@ $(printf '%s\n' "$gaps" | sed 's/^/     - /')"
   log) shift; cmd_log "$@" ;;
   retro) shift; cmd_retro "$@" ;;
   day) shift; cmd_day "$@" ;;
+  artifact|artifacts) shift; python3 "$GUILD_REPO/bin/artifacts.py" "$@" ;;
   watch) shift; cmd_watch "$@" ;;
   edit) shift; cmd_edit "$@" ;;
   close) shift; [ $# -ge 1 ] || die "usage: guild close <slug> [--force]"; cmd_close "$@" ;;
