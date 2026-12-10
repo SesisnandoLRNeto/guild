@@ -48,12 +48,22 @@ class locked:
 
 
 def load():
+    """The entries. A store that does not parse is moved aside (artifacts.json.bad), never overwritten."""
     try:
         with open(STORE, encoding="utf-8") as f:
             data = json.load(f)
-        return data if isinstance(data, list) else []
-    except (OSError, ValueError):
+        if isinstance(data, list):
+            return data
+    except FileNotFoundError:
         return []
+    except (OSError, ValueError):
+        pass
+    try:
+        os.replace(STORE, STORE + ".bad")
+        print(f"guild artifact: {STORE} did not parse; kept as artifacts.json.bad", file=sys.stderr)
+    except OSError:
+        pass
+    return []
 
 
 def save(entries):
@@ -63,7 +73,12 @@ def save(entries):
     os.replace(tmp, STORE)
 
 
+def one_line(text):
+    return re.sub(r"[\t\r\n]+", " ", str(text)).strip()
+
+
 def event(source, note):
+    source, note = one_line(source) or "quartermaster", one_line(note)
     with open(EVENTS, "a", encoding="utf-8") as f:
         f.write(f"{now()}\t{source}\tartifact\t{note}\n")
 
@@ -87,14 +102,17 @@ def add(location, title, kind, source="", ticket="", check_path=True):
         location = os.path.abspath(os.path.expanduser(location))
         if check_path and not os.path.exists(location.split("#")[0]):
             raise ValueError(f"no such file: {location}")
-    source = source or os.environ.get("GUILD_QUEST") or "quartermaster"
+    source = one_line(source or os.environ.get("GUILD_QUEST") or "quartermaster")
+    title = one_line(title)
     ticket = ticket or quest_ticket(source)
     with locked():
         entries = load()
-        eid = make_id(location)
         for e in entries:
-            if e["id"] == eid:
+            if e["location"] == location:
                 return e, False
+        eid = make_id(location)
+        while any(e["id"] == eid for e in entries):     # a clash on 6 digits: take a longer id
+            eid = hashlib.sha1((location + eid).encode("utf-8")).hexdigest()[:len(eid) + 1]
         entry = {"id": eid, "title": title or location, "kind": kind, "location": location, "source": source,
                  "ticket": ticket, "created_at": now(), "status": "pending", "status_at": "", "reason": ""}
         entries.append(entry)

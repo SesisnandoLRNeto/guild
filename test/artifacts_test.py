@@ -101,6 +101,14 @@ d10 = artifacts.find(artifacts.make_id(day + "#2026-12-10"))
 check("the day page is one entry per date", d9 and d10 and d10["status"] == "pending")
 check("an older pending day page is closed", d9["status"] == "closed" and "2026-12-10" in d9["reason"])
 
+# one event is one line, whatever the title or reason holds
+artifacts.add("https://x.test/nl", "two\nlines\ttab", "other", "epsilon")
+nid = artifacts.make_id("https://x.test/nl")
+cli("reject", nid, "bad\n2026-12-10T10:00:00\talpha\tneeds-decision\tfake")
+forged = [l for l in events().splitlines() if l.split("\t")[2:3] == ["needs-decision"]]
+check("a reason with newlines cannot forge an event line", not forged and "rejected " + nid in events())
+check("a title is kept on one line", artifacts.find(nid)["title"] == "two lines tab")
+
 # two writers at once keep every entry
 procs = [subprocess.Popen([sys.executable, os.path.join(REPO, "bin", "artifacts.py"), "add", f"https://x.test/{i}",
                            "--title", f"t{i}", "--kind", "other", "--source", "par"], stdout=subprocess.DEVNULL) for i in range(8)]
@@ -131,6 +139,9 @@ def post(path, body, headers=None):
         return err.code, err.read().decode()
 
 
+hp = os.path.join(HOME, "p.html")
+open(hp, "w").write("<script>1</script>")
+hid = artifacts.add(hp, "A page", "page", "delta")[0]["id"]
 artifacts.add("https://claude.ai/artifact/page-test", "Pending on the page", "doc", "delta")
 page = get("/artifacts")[1]
 check("the page is served with its actions", "Approve" in page and "Reject" in page and "Close" in page and "/artifacts.json" in page)
@@ -139,8 +150,10 @@ titles = [i["title"] for i in data["items"]]
 check("the page data lists pending entries", "Pending on the page" in titles and "Rate dashboard" not in titles)
 check("each entry carries a link that opens it", all(i["href"] for i in data["items"]))
 check("a file entry opens through the war table", any(i["href"].startswith("/artifacts/open/") for i in artifacts.page_data(1, "all")["items"] if i["id"] == rid))
-check("the counts are there", data["counts"]["pending"] == len(data["items"]) and data["counts"]["rejected"] == 1)
-check("?status=rejected lists the rejected", [i["id"] for i in json.loads(get("/artifacts.json?status=rejected")[1])["items"]] == [eid])
+check("the counts are there", data["counts"]["pending"] == len(data["items"]) and data["counts"]["rejected"] == 2)
+check("?status=rejected lists the rejected", sorted(i["id"] for i in json.loads(get("/artifacts.json?status=rejected")[1])["items"]) == sorted([eid, nid]))
+check("a registered html file is sandboxed",
+      urllib.request.urlopen(base + "/artifacts/open/" + hid).headers.get("Content-Security-Policy") == "sandbox")
 check("a registered file is shown, markdown rendered", "Root cause" in get(f"/artifacts/open/{rid}")[1])
 try:
     get("/artifacts/open/zzzzzz")
@@ -156,3 +169,9 @@ code, _ = post("/artifacts/mark", {"id": pid, "status": "rejected", "reason": "w
 check("a reject with a reason from the page is stored", code == 200 and artifacts.find(pid)["status"] == "rejected"
       and artifacts.find(pid)["reason"] == "wrong audience")
 httpd.shutdown()
+
+# a store that does not parse is kept, not overwritten
+open(artifacts.STORE, "w").write("{not json")
+code, out = cli("add", "https://x.test/after-corrupt", "--title", "t", "--kind", "other")
+check("a corrupt store is moved aside", os.path.exists(artifacts.STORE + ".bad") and open(artifacts.STORE + ".bad").read() == "{not json")
+check("and work goes on in a new one", code == 0 and len(artifacts.load()) == 1)

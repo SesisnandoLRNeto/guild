@@ -294,6 +294,11 @@ is "with a wrap-up and scenarios, done goes through" "$(cut -f1 "$GUILD_HOME/que
 art=$("$GUILD" artifact list)
 has "done registered the report as a pending artifact" "$art" "report.md"
 has "and the wrap-up board" "$art" "wrapup"
+# a broken registry must never stop a quest from finishing
+mkdir -p "$GUILD_HOME/artifacts.json/x" "$GUILD_HOME/artifacts.json.bad/x"
+"$GUILD" status alpha done "shipped it again" >/dev/null 2>&1; code=$?
+is "done still works when the registry cannot be written" "$code:$(cut -f1 "$GUILD_HOME/quests/alpha/status")" "0:done"
+rm -rf "$GUILD_HOME/artifacts.json" "$GUILD_HOME/artifacts.json.bad"
 # the reel: what the quest did, as scenes the pixel-art player tells
 reel=$(curl -s "http://127.0.0.1:$PORT/q/alpha/reel.json")
 has "the reel opens on the quest" "$reel" '"kind": "title"'

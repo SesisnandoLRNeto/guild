@@ -1031,13 +1031,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def send(self, code, body, ctype="text/html; charset=utf-8"):
+    def send(self, code, body, ctype="text/html; charset=utf-8", extra=()):
         if isinstance(body, str):
             body = body.encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         if ctype.startswith(("text/html", "application/json", "text/css", "text/javascript")):   # states and styles change: never show a stale copy
             self.send_header("Cache-Control", "no-store")
+        for k, v in extra:
+            self.send_header(k, v)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -1157,8 +1159,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     body = ("<!doctype html><meta charset=utf-8><title>" + _html.escape(entry["title"]) + "</title><body>"
                             + md_to_html(raw.decode("utf-8", "replace")))
                     return self.send(200, themed(body.encode("utf-8")))
-                if target.endswith(".html"):
-                    return self.send(200, raw)
+                if target.endswith(".html"):    # sandboxed: a registered page must not script the war table's own origin
+                    return self.send(200, raw, extra=(("Content-Security-Policy", "sandbox"),))
                 return self.send(200, raw, "text/plain; charset=utf-8")
             if path == "/sketch":          # draw on a tablet, send it to the quartermaster
                 return self.send(200, open(os.path.join(WEB, "sketch.html")).read())
@@ -1316,6 +1318,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, json.dumps({"ok": True, "status": e["status"]}), "application/json")
             except ValueError as err:
                 return self.send(400, json.dumps({"error": str(err)}), "application/json")
+            except OSError as err:
+                return self.send(500, json.dumps({"error": str(err)}), "application/json")
         if path == "/shepherd/adopt":
             length = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(length) or b"{}")
