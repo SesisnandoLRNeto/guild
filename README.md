@@ -425,7 +425,7 @@ Privacy: the notes, the graph and the page live in the library home (`~/.guild/l
 
 ## The artifact registry
 
-Everything the fleet builds for you (a claude.ai artifact or doc, a wrap-up, a scout's findings, an investigation report, the day page) gets a review status in `~/.guild/artifacts.json`: **pending** until you mark it **approved** (to be shared), **closed** or **rejected** (a reason is required).
+Everything published for people to read (a claude.ai artifact, a Claude Doc, another shared doc or page) gets a review status in `~/.guild/artifacts.json`: **pending** until you mark it **approved** (to be shared), **closed** or **rejected** (a reason is required).
 
 ```sh
 guild artifact                       # the war table page: every pending artifact, with Open, Approve, Close, Reject
@@ -435,7 +435,7 @@ guild artifact approve <id> | close <id> [reason] | reject <id> "<reason>"
 guild artifact add <url|path> --title "..." --kind claude-artifact [--source <quest>] [--ticket KEY]
 ```
 
-Kinds: `claude-artifact`, `doc`, `board`, `wrapup`, `plan`, `report`, `page`, `other`. The same location is never added twice. Guild registers by itself the wrap-up, `findings.md` and `report.md` when a quest reports done, and the day page when `guild day` runs. Boards that only ask a question are not artifacts. The quartermaster and the quests register anything they publish outside guild with `guild artifact add`. Every status change is a line in `events.log` (kind `artifact`), so the quartermaster hears it from `guild wait`.
+Kinds: `claude-artifact`, `doc`, `page`, `other`. `add` refuses `wrapup`, `plan`, `report` and `board`: quest output (wrap-ups, findings, reports, plans, boards) and the day page are not artifacts, they have their own review path (wrap-up grading, the war table), and guild never registers them. Entries of those kinds from earlier versions are closed once with the reason "quest output, not an artifact" and hidden. The same location is never added twice. The quartermaster and the quests register anything they publish outside guild with `guild artifact add`. Every status change is a line in `events.log` (kind `artifact`), so the quartermaster hears it from `guild wait`.
 
 ## Housekeeping
 

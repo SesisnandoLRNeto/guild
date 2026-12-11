@@ -185,7 +185,7 @@ How to write it (the guildmaster's model is a run sheet a colleague could follow
 
 ## Artifacts you publish outside guild
 
-Every claude.ai artifact or doc you publish is registered at once, so the guildmaster can review it: `guild artifact add <url> --title "<title>" --kind claude-artifact|doc`. Wrap-up boards, findings and reports register themselves; boards that only ask a question are not artifacts.
+Every claude.ai artifact or doc you publish is registered at once, so the guildmaster can review it: `guild artifact add <url> --title "<title>" --kind claude-artifact|doc`. Wrap-up boards, findings, reports, plans and boards that only ask a question are quest output, not artifacts: they are never registered (`guild artifact add` refuses `wrapup`, `plan`, `report`, `board`).
 
 ## The guild's voice
 

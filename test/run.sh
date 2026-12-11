@@ -292,8 +292,8 @@ JSON
 "$GUILD" status alpha done "shipped it" >/dev/null 2>&1
 is "with a wrap-up and scenarios, done goes through" "$(cut -f1 "$GUILD_HOME/quests/alpha/status")" "done"
 art=$("$GUILD" artifact list)
-has "done registered the report as a pending artifact" "$art" "report.md"
-has "and the wrap-up board" "$art" "wrapup"
+hasnt "done registers no report as an artifact" "$art" "report.md"
+hasnt "and no wrap-up board" "$art" "wrapup"
 rm -rf "$GUILD_HOME/artifacts.json" "$GUILD_HOME/artifacts.json.bad"
 # the reel: what the quest did, as scenes the pixel-art player tells
 reel=$(curl -s "http://127.0.0.1:$PORT/q/alpha/reel.json")
