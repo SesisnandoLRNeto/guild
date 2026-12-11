@@ -16,6 +16,7 @@ import http.server
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -30,6 +31,22 @@ EVENTS = os.path.join(GUILD_HOME, "events.log")
 PORT_FILE = os.path.join(GUILD_HOME, ".wartable-port")
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "web")
 SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+
+
+def code_stamp():
+    """The newest change in this guild's code: a daemon started before an update reports an older one."""
+    newest = 0
+    for pattern in (os.path.join(REPO, "bin", "*.py"), os.path.join(REPO, "bin", "guild"), os.path.join(WEB, "*")):
+        for f in glob.glob(pattern):
+            try:
+                newest = max(newest, int(os.stat(f).st_mtime))
+            except OSError:
+                pass
+    return newest
+
+
+STAMP = code_stamp()      # what this process loaded; a daemon keeps reporting it
 
 
 def now():
@@ -1088,6 +1105,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if path in ("/", "/index.html", "/docket"):     # the docket is the war table's front page
                 return self.send(200, open(os.path.join(WEB, "docket.html")).read())
+            if path == "/version":                       # who answers on this port: ensure_server replaces an older one
+                return self.send(200, json.dumps({"stamp": STAMP, "repo": REPO, "home": GUILD_HOME, "pid": os.getpid()}),
+                                 "application/json")
             if path == "/docket.json":
                 return self.send(200, json.dumps(docket_items()), "application/json")
             if path == "/boards":
@@ -1696,14 +1716,17 @@ def heal_qm_forever():
 
 
 def serve():
-    """Start the server unless one is already up. Writes the port to ~/.guild/.wartable-port."""
-    serve_remote()
-    if not os.environ.get("GUILD_NO_PR_SYNC"):
-        threading.Thread(target=refresh_prs_forever, daemon=True).start()
-        threading.Thread(target=heal_qm_forever, daemon=True).start()
-        threading.Thread(target=compact_forever, daemon=True).start()
+    """Start the server unless a current one is up. Writes the port to ~/.guild/.wartable-port.
+    The port comes first and the background passes (PR watch and the rest) only after it is ours, so
+    two daemons never run them side by side. An older guild's daemon on the port is stopped."""
     port = int(os.environ.get("GUILD_BOARD_PORT", "4711"))
     for candidate in range(port, port + 20):
+        if port_open(candidate):
+            held = verdict(candidate)
+            if held == "current":
+                raise SystemExit(0)              # one war table is enough
+            if held != "stale" or not stop_daemon(candidate):
+                continue
         try:
             httpd = http.server.ThreadingHTTPServer(("127.0.0.1", candidate), Handler)
         except OSError:
@@ -1711,23 +1734,89 @@ def serve():
         with open(PORT_FILE, "w") as f:
             f.write(str(candidate))
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        serve_remote()
+        if not os.environ.get("GUILD_NO_PR_SYNC"):
+            threading.Thread(target=refresh_prs_forever, daemon=True).start()
+            threading.Thread(target=heal_qm_forever, daemon=True).start()
+            threading.Thread(target=compact_forever, daemon=True).start()
         return candidate
     raise SystemExit("wartable: no free port")
+
+
+def port_open(port):
+    with socket.socket() as s:
+        s.settimeout(0.3)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def probe(port):
+    """What a war table on this port says about itself, or None (not one, or an older one without /version)."""
+    import urllib.request
+    try:
+        return json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/version", timeout=2))
+    except Exception:
+        return None
+
+
+def holder_pid(port):
+    r = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"], capture_output=True, text=True)
+    return int(r.stdout.split()[0]) if r.returncode == 0 and r.stdout.split() else None
+
+
+def is_daemon(pid):
+    """Only ever a war table daemon is stopped, never another program that took the port."""
+    cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return "wartable.py" in cmd and " daemon" in cmd
+
+
+def verdict(port):
+    """current: this guild's war table, up to date. other: another checkout's or another home's, leave it.
+    stale: a war table of this checkout with older code, or an older guild with no /version. foreign: not ours."""
+    info = None
+    for _ in range(3):                           # a daemon that has just bound the port may not answer yet
+        info = probe(port)
+        if info:
+            break
+        time.sleep(0.2)
+    if info:
+        if info.get("repo") != REPO or info.get("home") != GUILD_HOME:
+            return "other"
+        return "current" if info.get("stamp") == code_stamp() else "stale"
+    pid = holder_pid(port)
+    return "stale" if pid and is_daemon(pid) else "foreign"
+
+
+def stop_daemon(port):
+    """Stop the war table daemon that holds the port. True when the port is free."""
+    import signal
+    info = probe(port)
+    pid = (info or {}).get("pid") or holder_pid(port)
+    if not pid or not is_daemon(pid):
+        return False
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            break
+        for _ in range(30):
+            time.sleep(0.1)
+            if not port_open(port):
+                return True
+    return not port_open(port)
 
 
 def running_port():
     if not os.path.exists(PORT_FILE):
         return None
     port = int(open(PORT_FILE).read().strip() or 0)
-    with socket.socket() as s:
-        s.settimeout(0.3)
-        return port if s.connect_ex(("127.0.0.1", port)) == 0 else None
+    return port if port_open(port) else None
 
 
 def ensure_server():
     port = running_port()
     if port:
-        return port
+        if verdict(port) != "stale" or not stop_daemon(port):      # up to date, someone else's, or not stoppable: use it
+            return port
     subprocess.Popen([sys.executable, os.path.realpath(__file__), "daemon"],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     for _ in range(50):
@@ -1736,6 +1825,56 @@ def ensure_server():
         if port:
             return port
     raise SystemExit("wartable: server did not start")
+
+
+AGENT_LABEL = "com.guild.wartable"
+
+
+def agent_plist():
+    python = shutil.which("python3") or sys.executable
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>{AGENT_LABEL}</string>
+<key>ProgramArguments</key><array><string>{python}</string><string>{os.path.join(REPO, "bin", "wartable.py")}</string><string>daemon</string></array>
+<key>EnvironmentVariables</key><dict><key>GUILD_HOME</key><string>{GUILD_HOME}</string><key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin</string></dict>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+<key>ThrottleInterval</key><integer>10</integer>
+<key>StandardOutPath</key><string>{os.path.join(GUILD_HOME, "wartable.log")}</string>
+<key>StandardErrorPath</key><string>{os.path.join(GUILD_HOME, "wartable.log")}</string>
+</dict></plist>
+"""
+
+
+def agent(action, run=subprocess.run):
+    """guild wartable install|uninstall|status: the launchd user agent that starts the war table at login."""
+    plist = os.path.join(os.path.expanduser("~"), "Library", "LaunchAgents", AGENT_LABEL + ".plist")
+    target = f"gui/{os.getuid()}"
+    loaded = lambda: run(["launchctl", "print", f"{target}/{AGENT_LABEL}"], capture_output=True, text=True).returncode == 0
+    if action == "install":
+        new = agent_plist()
+        if os.path.exists(plist) and open(plist).read() == new and loaded():
+            return "war table agent: already loaded"
+        os.makedirs(os.path.dirname(plist), exist_ok=True)
+        open(plist, "w").write(new)
+        run(["launchctl", "bootout", f"{target}/{AGENT_LABEL}"], capture_output=True, text=True)
+        r = run(["launchctl", "bootstrap", target, plist], capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit(f"guild wartable: could not load the agent (launchctl bootstrap {target} {plist}): {(r.stderr or '').strip()}")
+        return f"war table agent: loaded {plist}; the war table starts at every login"
+    if action == "uninstall":
+        run(["launchctl", "bootout", f"{target}/{AGENT_LABEL}"], capture_output=True, text=True)
+        if os.path.exists(plist):
+            os.remove(plist)
+        return "war table agent: removed (a running war table keeps running until you stop it)"
+    if action == "status":
+        port = running_port()
+        info = probe(port) if port else None
+        up = (f"answering on port {port}" + ("" if info else " (an older guild: it is replaced by the next guild command)")
+              if port else "not running")
+        return f"war table agent: {'loaded' if loaded() else 'not loaded (guild wartable install)'}; war table: {up}"
+    raise SystemExit("usage: guild wartable install|uninstall|status")
 
 
 def open_page(url, args):
@@ -2446,6 +2585,11 @@ def main():
             raise SystemExit("guild: an answer needs your words or --pick")
         answer_board(quest, board, {"answers": answers, "message": words})
         print(f"answered and recorded as a decision in {quest}/decisions.md")
+        return
+    if cmd == "agent":                  # guild wartable install|uninstall|status
+        if sys.platform != "darwin":
+            raise SystemExit("guild wartable: the login agent is for macOS (launchd)")
+        print(agent(rest[0] if rest else "status"))
         return
     if cmd == "daemon":
         serve()

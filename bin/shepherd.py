@@ -112,19 +112,21 @@ def snapshot(url):
     base = f"repos/{owner}/{repo}"
     pr = gh(url, f"{base}/pulls/{n}")
     me = (pr.get("user") or {}).get("login", "")
+    mine = {me.lower()} | my_accounts()
     items = []
 
-    def add(key, who, at, text, where=""):
-        if who and who != me and not prs.is_bot(who) and (text or "").strip():
+    def add(key, user, at, text, where=""):
+        who = (user or {}).get("login")
+        if who and who.lower() not in mine and (user or {}).get("type") != "Bot" and not prs.is_bot(who) and (text or "").strip():
             items.append({"key": key, "who": who, "at": at, "text": text.strip()[:1500], "where": where})
     for c in gh(url, f"{base}/issues/{n}/comments?per_page=100"):
-        add(f"ic{c['id']}", (c.get("user") or {}).get("login"), c.get("created_at", ""), c.get("body", ""))
+        add(f"ic{c['id']}", c.get("user"), c.get("created_at", ""), c.get("body", ""))
     for c in gh(url, f"{base}/pulls/{n}/comments?per_page=100"):
-        add(f"rc{c['id']}", (c.get("user") or {}).get("login"), c.get("created_at", ""), c.get("body", ""),
+        add(f"rc{c['id']}", c.get("user"), c.get("created_at", ""), c.get("body", ""),
             f"{c.get('path', '')}:{c.get('line') or c.get('original_line') or ''}")
     for r in gh(url, f"{base}/pulls/{n}/reviews?per_page=100"):
         body = r.get("body") or ("(changes requested, see the line comments)" if r.get("state") == "CHANGES_REQUESTED" else "")
-        add(f"rv{r['id']}", (r.get("user") or {}).get("login"), r.get("submitted_at", ""), body)
+        add(f"rv{r['id']}", r.get("user"), r.get("submitted_at", ""), body)
     head = (pr.get("head") or {}).get("sha", "")
     runs = gh(url, f"{base}/commits/{head}/check-runs?per_page=100").get("check_runs", []) if head else []
     rollup = [{"conclusion": (c.get("conclusion") or "").upper(), "state": (c.get("status") or "").upper()} for c in runs]
@@ -132,6 +134,15 @@ def snapshot(url):
     return {"state": "merged" if pr.get("merged") else pr.get("state", ""), "me": me, "title": pr.get("title", ""),
             "head": head, "branch": (pr.get("head") or {}).get("ref", ""), "base": (pr.get("base") or {}).get("ref", ""),
             "merge_state": pr.get("mergeable_state", ""), "checks": prs.checks(rollup), "failing": failing, "items": items}
+
+
+def my_accounts():
+    """Your own GitHub logins (local/identities.json), lower case: what they write is never news."""
+    try:
+        ids = json.load(open(os.path.join(GUILD_HOME, "local", "identities.json")))
+    except (OSError, ValueError):
+        return set()
+    return {v["gh_user"].lower() for v in ids.values() if isinstance(v, dict) and v.get("gh_user")}
 
 
 def owners(quest_prs, state):
@@ -243,8 +254,11 @@ def wake(slug, text):
     why = room()
     if why:
         return f"waiting for room: {why}"
+    work = os.path.join(QUESTS, slug, "pr-watch.md")      # the revived quest reads its work here: one turn, no second message
+    with open(work, "w") as f:
+        f.write(text + "\n")
     with open(os.path.join(QUESTS, slug, "status"), "w") as f:
-        f.write(f"working\tPR watch: revived to address its PR\t{now()}\n")
+        f.write(f"working\tPR watch: revived to address its PR; read {work} and do what it says\t{now()}\n")
     r = guild("revive", slug)
     return "reviving" if r.returncode == 0 else f"revive failed: {r.stderr.strip()[:120]}"
 
@@ -261,6 +275,7 @@ def once(baseline=False):
             snap = snapshot(url)
         except Exception as e:
             print(f"{slug}: {e}")
+            seen_urls.add(url)                    # a GitHub error skips this pass; it must not make the record forgotten
             continue
         seen_urls.add(url)
         rec = state["prs"].setdefault(url, {"slug": slug, "seen": [], "checks_head": "", "conflict_head": "", "updated": ""})
@@ -272,13 +287,7 @@ def once(baseline=False):
             rec["seen"] = sorted({i["key"] for i in snap["items"]} | set(rec["seen"]))
             rec["checks_head"] = snap["head"] if snap["failing"] else rec["checks_head"]
             continue
-        # a pending message for a quest that was being revived goes out once its window is up
-        if rec.get("pending") and slug in quest_windows():
-            r = guild("send", slug, rec["pending"])
-            if r.returncode == 0:
-                event(slug, "shepherd", "PR watch: sent the work to the revived quest")
-                rec.pop("pending")
-            continue
+        rec.pop("pending", None)                  # an older version sent the work twice; a revive carries it in pr-watch.md now
         new = [i for i in snap["items"] if i["key"] not in rec["seen"]]
         conflict = snap["merge_state"] == "dirty" and rec["conflict_head"] != snap["head"]
         failing = bool(snap["failing"]) and rec["checks_head"] != snap["head"]
@@ -308,8 +317,6 @@ def once(baseline=False):
                 rec["blocked"] = result
             continue
         rec.pop("blocked", None)
-        if result == "reviving":
-            rec["pending"] = text
         rec["seen"] = sorted(set(rec["seen"]) | {i["key"] for i in new})
         rec.setdefault("sent", {}).update({i["key"]: i for i in new})
         if conflict:
@@ -318,7 +325,8 @@ def once(baseline=False):
             rec["checks_head"] = snap["head"]
         event(slug, "shepherd", f"PR watch: {what} on {url}; {'quest revived' if result == 'reviving' else 'sent to the quest'}")
     for url in [u for u in state["prs"] if u not in seen_urls]:
-        state["prs"].pop(url, None)
+        if not os.path.isdir(os.path.join(QUESTS, state["prs"][url].get("slug", "-"))):    # its quest is closed
+            state["prs"].pop(url, None)
     state["unwatched"] = unwatched(set(prs.quest_prs().values()))
     state["at"] = now()
     save_state(state)
@@ -417,7 +425,7 @@ def status():
     s = load_state()
     lines = [f"PR watch: {'on' if is_on() else 'off'}" + (f" (last pass {s['at']})" if s.get("at") else "")]
     for url, r in sorted(s.get("prs", {}).items()):
-        extra = r.get("blocked") or ("waiting for the revived quest" if r.get("pending") else "")
+        extra = r.get("blocked") or ""
         lines.append(f"  {r['slug']}: {url}" + (f" ({extra})" if extra else ""))
     for p in s.get("unwatched", []):
         lines.append(f"  not watched (adopt from the docket): {p['url']} {p['title'][:60]}")
