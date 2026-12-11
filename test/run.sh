@@ -2119,6 +2119,9 @@ PATH="$TMP/vstub:$PATH" "$GUILD" find --tab fq >/dev/null 2>&1
 has "find opens at the quest's worktree" "$(cat "$GUILD_HOME/last-nvim")" "PWD=$(cd "$TMP/fq-wt" && pwd -P)"
 has "and asks go to that quest" "$(cat "$GUILD_HOME/last-nvim")" "TO=fq"
 has "with the file picker" "$(cat "$GUILD_HOME/last-nvim")" "g:guild_pick='files'"
+mkdir -p "$TMP/notrepo"; : > "$GUILD_HOME/last-nvim"
+PATH="$TMP/vstub:$PATH" "$GUILD" find --tab qm-ctest --path "$TMP/notrepo" >/dev/null 2>&1
+has "find works outside a git repo too (the qm tab sits in your home)" "$(cat "$GUILD_HOME/last-nvim")" "TO=qm-ctest"
 PATH="$TMP/vstub:$PATH" "$GUILD" find --open "$TMP/fq-wt/src/app.py:3" --tab qm-ctest >/dev/null 2>&1
 has "a file link opens that file at its line" "$(cat "$GUILD_HOME/last-nvim")" "+3 $TMP/fq-wt/src/app.py"
 rm "$TMP/vstub/nvim"

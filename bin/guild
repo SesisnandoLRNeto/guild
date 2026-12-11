@@ -760,7 +760,7 @@ cmd_find() {
     GUILD_ASK_TO="$to" exec nvim -c "luafile $GUILD_REPO/config/guild.nvim.lua" ${line:++$line} "$open"
   fi
   [ -d "$dir" ] || dir="${path:-$PWD}"
-  local root; root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)
+  local root; root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || true   # not a repo: fine
   if [ -n "$root" ]; then dir="$root"
   elif [ "$dir" = "$HOME" ] || [ "$dir" = "/" ]; then dir="${GUILD_EDIT_ROOT:-$HOME/Workspace}"   # never the whole home
   fi
