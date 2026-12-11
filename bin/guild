@@ -176,6 +176,7 @@ guild artifact add <url|path> --title T --kind K [--source S] [--ticket KEY]   r
 guild artifact list [--all | --status S]   pending ones by default; open <id> shows one
 guild artifact approve|close <id> [reason] | reject <id> "<reason>"   a reject needs its reason; each change is an event
 guild day [--json]                  call it a day: today's quests, rule changes before/after, decisions, as one page
+guild find [--grep] [--open FILE[:LINE]]  your nvim in a popup: pick a file (or grep), edit, select lines + <leader>aq asks the qm
 guild listen [--to TAB] [--yes]     speak (English or Portuguese); the English is typed into the qm or a quest (asks first)
 guild voice setup|status|text FILE  local speech (whisper.cpp): install check, model download, audio file to English
 guild calm on|off|status            draw a party walking through a forest instead of tool calls (opt-in)
@@ -728,6 +729,45 @@ cmd_watch() { GUILD_TMUX_SOCKET="$SOCKET" python3 "$GUILD_REPO/bin/watch.py" "${
 
 # Your editor, the way you already use it: the file tree on the left, any file you want.
 # Takes a quest slug, a path, or nothing (then GUILD_EDIT_ROOT, else ~/Workspace).
+# Your own nvim in a popup: a file picker (or live grep) at the repo of this tab, or one file at a
+# line. Loads config/guild.nvim.lua, so <leader>aq on selected lines asks the qm (or this quest).
+cmd_find() {
+  local mode=files tab="" path="" open="" line=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --grep) mode=grep ;;
+      --tab) tab="${2:-}"; shift ;;
+      --path) path="${2:-}"; shift ;;
+      --open) open="${2:-}"; shift ;;
+      -h|--help) die "usage: guild find [--grep] [--tab NAME] [--path DIR] | guild find --open FILE[:LINE]" ;;
+      *) path="$1" ;;
+    esac
+    shift
+  done
+  command -v nvim >/dev/null || die "guild find needs nvim"
+  local to="qm" dir=""
+  case "$tab" in qm|qm-*) to="$tab" ;; esac
+  if [ -n "$tab" ] && [ -f "$(qdir "$tab")/meta.json" ]; then
+    to="$tab"
+    dir=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('worktree',''))" "$(qdir "$tab")/meta.json")
+  fi
+  if [ -n "$open" ]; then
+    case "$open" in *:[0-9]*) line="${open##*:}"; open="${open%:*}" ;; esac
+    [ -f "$open" ] || die "no such file: $open"
+    dir="$(cd "$(dirname "$open")" && pwd)"
+    dir=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null || echo "$dir")
+    cd "$dir" || die "cannot enter $dir"
+    GUILD_ASK_TO="$to" exec nvim -c "luafile $GUILD_REPO/config/guild.nvim.lua" ${line:++$line} "$open"
+  fi
+  [ -d "$dir" ] || dir="${path:-$PWD}"
+  local root; root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)
+  if [ -n "$root" ]; then dir="$root"
+  elif [ "$dir" = "$HOME" ] || [ "$dir" = "/" ]; then dir="${GUILD_EDIT_ROOT:-$HOME/Workspace}"   # never the whole home
+  fi
+  cd "$dir" || die "cannot enter $dir"
+  GUILD_ASK_TO="$to" exec nvim --cmd "let g:guild_pick='$mode'" -c "luafile $GUILD_REPO/config/guild.nvim.lua"
+}
+
 cmd_edit() {
   local target="${1:-}" dir="" file="" win="edit" editor="${EDITOR:-nvim}"
   if [ -z "$target" ]; then
@@ -2211,6 +2251,9 @@ $(printf '%s\n' "$gaps" | sed 's/^/     - /')"
   log) shift; cmd_log "$@" ;;
   retro) shift; cmd_retro "$@" ;;
   day) shift; cmd_day "$@" ;;
+  find) shift; cmd_find "$@" ;;
+  clarify) shift; GUILD_HOME="$GUILD_HOME" python3 "$GUILD_REPO/bin/clarify.py" ask ;;
+  open-at) shift; GUILD_HOME="$GUILD_HOME" python3 "$GUILD_REPO/bin/clarify.py" open-at "$@" ;;
   listen) shift; GUILD_HOME="$GUILD_HOME" python3 "$GUILD_REPO/bin/voice.py" listen "$@" ;;
   voice) shift; GUILD_HOME="$GUILD_HOME" python3 "$GUILD_REPO/bin/voice.py" "$@" ;;
   artifact|artifacts) shift; python3 "$GUILD_REPO/bin/artifacts.py" "$@" ;;

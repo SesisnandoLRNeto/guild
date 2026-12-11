@@ -2084,6 +2084,53 @@ has "a listed key is pressed" "$(curl -s -X POST -H 'X-Guild: console' http://12
 has "a tab that is not open is refused" "$(curl -s -X POST -H 'X-Guild: console' http://127.0.0.1:$PORT/console/send -d '{"tab":"nope","text":"x"}')" "nope has no open tab"
 has "a name with odd characters is refused" "$(curl -s "http://127.0.0.1:$PORT/console/screen?tab=..%2Fetc")" "no such tab"
 
+# find and ask: questions about selected lines, file links in the chat, your nvim at the right root
+mkdir -p "$TMP/fq-wt/src" "$TMP/vstub" "$GUILD_HOME/quests/fq"; git -C "$TMP/fq-wt" init -q
+printf 'one\ntwo\nthree\nfour\n' > "$TMP/fq-wt/src/app.py"
+printf '{"worktree": "%s"}' "$TMP/fq-wt" > "$GUILD_HOME/quests/fq/meta.json"
+out=$(printf '{"file":"%s","start":2,"end":3,"lines":["two","three"],"question":"why  two here?","to":"qm-ctest","filetype":"python"}' "$TMP/fq-wt/src/app.py" | "$GUILD" clarify)
+has "a question about lines goes to the tab it came from" "$out" "asked qm-ctest about src/app.py:2-3"
+note=$(ls "$GUILD_HOME"/asks/*-app.py.md | tail -1)
+has "the note keeps the lines with their numbers" "$(cat "$note")" "3  three"
+has "and the question" "$(cat "$note")" "why two here?"
+sleep 1.5
+has "the tab gets the question and where the lines are" "$(curl -s "http://127.0.0.1:$PORT/console/screen?tab=qm-ctest")" "about src/app.py lines 2-3: why two here?"
+has "a question with no file is refused" "$(echo '{"question":"x"}' | "$GUILD" clarify 2>&1)" "need a saved file"
+out=$(python3 - "$REPO" "$TMP/fq-wt" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1] + "/bin")
+import clarify
+line = "  Edited src/app.py:3 and (README.md) too"
+x = line.index("app.py")
+print(clarify.token_at(line, x), clarify.split_line("src/app.py:3:7"), clarify.split_line("a.py#L9-L12"))
+print(clarify.resolve("src/app.py:3", "/", "fq"))
+print(clarify.resolve("hello", sys.argv[2], "fq"), clarify.resolve("src/nope.py", sys.argv[2], "fq"))
+PY
+)
+has "the clicked word is the whole path with its line" "$out" "src/app.py:3 ('src/app.py', 3) ('a.py', 9)"
+has "a path from the chat is found in the quest's worktree" "$out" "fq-wt/src/app.py', 3)"
+has "plain words and missing files are not links" "$out" "('', 0) ('', 0)"
+cat > "$TMP/vstub/nvim" <<'STUB'
+#!/bin/sh
+echo "PWD=$PWD TO=$GUILD_ASK_TO ARGS=$*" > "$GUILD_HOME/last-nvim"
+STUB
+chmod +x "$TMP/vstub/nvim"
+PATH="$TMP/vstub:$PATH" "$GUILD" find --tab fq >/dev/null 2>&1
+has "find opens at the quest's worktree" "$(cat "$GUILD_HOME/last-nvim")" "PWD=$(cd "$TMP/fq-wt" && pwd -P)"
+has "and asks go to that quest" "$(cat "$GUILD_HOME/last-nvim")" "TO=fq"
+has "with the file picker" "$(cat "$GUILD_HOME/last-nvim")" "g:guild_pick='files'"
+PATH="$TMP/vstub:$PATH" "$GUILD" find --open "$TMP/fq-wt/src/app.py:3" --tab qm-ctest >/dev/null 2>&1
+has "a file link opens that file at its line" "$(cat "$GUILD_HOME/last-nvim")" "+3 $TMP/fq-wt/src/app.py"
+rm "$TMP/vstub/nvim"
+if command -v nvim >/dev/null; then
+  mkdir -p "$TMP/gstub"
+  printf '#!/bin/sh\ncat > "%s/last-ask.json"\necho asked\n' "$GUILD_HOME" > "$TMP/gstub/guild"; chmod +x "$TMP/gstub/guild"
+  PATH="$TMP/gstub:$PATH" GUILD_ASK_TO=fq nvim --headless --clean -c "luafile $REPO/config/guild.nvim.lua" \
+    -c "2,3GuildAsk what do these do" -c "qa!" "$TMP/fq-wt/src/app.py" >/dev/null 2>&1
+  has "in nvim, GuildAsk sends the selected lines" "$(cat "$GUILD_HOME/last-ask.json" 2>/dev/null)" '"lines":["two","three"]'
+  has "with the question and the quest to ask" "$(cat "$GUILD_HOME/last-ask.json" 2>/dev/null)" '"question":"what do these do"'
+fi
+
 # voice: speech in English or Portuguese becomes English, with stub whisper and claude
 mkdir -p "$TMP/vstub" "$GUILD_HOME/voice/models"; : > "$GUILD_HOME/voice/models/ggml-small.bin"
 cat > "$TMP/vstub/whisper-cli" <<'STUB'

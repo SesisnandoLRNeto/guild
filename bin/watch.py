@@ -218,7 +218,7 @@ def panel(title, rows, width, focused=False):
 # One letter each, like the deck. They work while the sidebar has focus (click it, or Ctrl-g Ctrl-h).
 # The same letters work after Ctrl-g from anywhere, so one set of keys to learn.
 KEYS = [("n", "New", ("new",)), ("t", "Term", ("term",)), ("b", "Board", ("campaign",)),
-        ("g", "Docket", ("board",)), ("p", "Pins", ("pins",)), ("s", "Pin it", None), ("0-9", "Tab", None), ("x", "Close", None),
+        ("g", "Docket", ("board",)), ("f", "Find", None), ("p", "Pins", ("pins",)), ("s", "Pin it", None), ("0-9", "Tab", None), ("x", "Close", None),
         ("?", "Keys", ("keys",)), ("q", "Back", ("back",))]
 
 

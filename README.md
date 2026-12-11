@@ -112,6 +112,7 @@ guild up ~/Workspace
 | `guild cost [slug]` | Tokens, replies, time and dollars per quest |
 | `guild log [slug] [--since 7d] [--repo NAME]` | History: what ran, what it decided, what it cost |
 | `guild retro [--since 14d]` | The facts a retro needs: overruled calls, skipped trials, stalls, spend |
+| `guild find [--grep] [--open FILE[:LINE]]` | Your nvim in a popup with a file picker or live grep, at the repo of the tab. Select lines and press `<leader>aq` to ask the quartermaster. See [Find a file and ask about lines](#find-a-file-and-ask-about-lines) |
 | `guild listen [--to TAB] [--yes]` | Speak in English or Portuguese; the English is typed into the quartermaster or a quest after you confirm. See [Voice](#voice) |
 | `guild voice setup\|status\|text FILE` | Local speech: install check and model download, or an audio file to English as JSON |
 | `guild day [--json]` | Call it a day, today only (the page is overwritten each run): one page with the quests that moved, the big feature, business rules before and after, and the decisions taken. The `call-it-a-day` skill adds a short summary |
@@ -303,6 +304,15 @@ At the end of the day, run `/call-it-a-day` (or `guild day` for the facts only).
 The quartermaster reads that file before writing any brief, so a lesson written on Friday changes Monday's work. A lesson that stops showing up in the evidence gets removed.
 
 **Lessons need evidence.** A lesson is proposed with `guild lesson propose "<lesson>" --evidence "<quest>: <quote>" --evidence "<quest>: <quote>"`. It needs verbatim quotes from at least two different quests, and guild checks each quote really is in that quest's brief, report, trial, boards, your grade notes, events or session log. The proposal becomes a docket row; only what you accept reaches `lessons.md` (with its evidence), and a hook stops the quartermaster from writing that file by hand. `guild lessons` lists them all.
+
+### Find a file and ask about lines
+
+Your own nvim, in a popup over the cockpit, with your config and your picker (fzf-lua, snacks or telescope; netrw without any):
+
+- **prefix + f**: pick a file in the repo of the tab you are in (a quest opens at its worktree). **prefix + /** searches inside the files (live grep). `guild find` does the same from a shell; `:q` closes the popup.
+- **Edit as usual**: it is your nvim, so your keys, LSP and formatters work and `:w` saves.
+- **Ask about lines**: select lines and press `<leader>aq` (or `:'<,'>GuildAsk your question`). Guild saves the file, the line numbers, the lines and the branch in `~/.guild/asks/`, then types the question into the quest you opened the popup from, or the quartermaster.
+- **File links in the chat**: double-click a path the quartermaster wrote (`bin/guild:731`, `src/app.py`, `a.py#L12`) and it opens in the same popup at that line. Guild looks for the path in the tab's folder, the quest worktrees and the repos under `~/Workspace` (`GUILD_EDIT_ROOT`). A double-click on anything else does what it always did.
 
 ### Voice
 
