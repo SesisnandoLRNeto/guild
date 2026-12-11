@@ -130,7 +130,8 @@ shepherd.once()
 check("a closed quest window is revived", revived == [SLUG] and "working\tPR watch" in open(os.path.join(QD, "status")).read())
 windows[:] = [SLUG]
 shepherd.once()
-check("and the work is sent once its window is up", len(sent) == 3 and "please add a test" in sent[2])
+check("the revived quest finds its work in pr-watch.md, and nothing is sent twice",
+      len(sent) == 2 and "please add a test" in open(os.path.join(QD, "pr-watch.md")).read())
 
 # no room: wait, and say so once
 windows[:] = ["a", "b", "c", "d", "e"]
@@ -141,11 +142,11 @@ status("done")
 GH["issue"].append({"id": 8, "user": {"login": "rev"}, "created_at": OLD, "body": "one more"})
 shepherd.once()
 shepherd.once()
-check("with 5 quest windows open it waits for room", len(sent) == 3 and len(revived) == 1)
+check("with 5 quest windows open it waits for room", len(sent) == 2 and len(revived) == 1)
 check("and says why once", events().count("waiting for room") == 1)
 windows[:] = [SLUG]
 shepherd.once()
-check("with room again it goes", len(sent) == 4)
+check("with room again it goes", len(sent) == 3 and len(revived) == 1)
 
 # behind its target only: updated on GitHub, no agent
 GH["pr"]["mergeable_state"] = "behind"
@@ -154,16 +155,16 @@ puts = [(a, b) for a, b in calls if "PUT" in a]
 check("a branch only behind its target is updated on GitHub", len(puts) == 1 and puts[0][0][0].endswith("/pulls/7/update-branch")
       and puts[0][1] == {"expected_head_sha": "h1"})
 shepherd.once()
-check("once per head", len([1 for a, _ in calls if "PUT" in a]) == 1 and len(sent) == 4)
+check("once per head", len([1 for a, _ in calls if "PUT" in a]) == 1 and len(sent) == 3)
 
 # a conflict and failing checks go to the quest, once per head
 GH["pr"]["mergeable_state"] = "dirty"
 GH["runs"] = [{"name": "build", "conclusion": "failure", "status": "completed"}]
 shepherd.once()
-check("a conflict asks for a merge of the target, never a rebase", len(sent) == 5 and "git merge origin/main (merge, never rebase)" in sent[4])
-check("failing checks are named", "Failing checks on the head: build" in sent[4])
+check("a conflict asks for a merge of the target, never a rebase", len(sent) == 4 and "git merge origin/main (merge, never rebase)" in sent[3])
+check("failing checks are named", "Failing checks on the head: build" in sent[3])
 shepherd.once()
-check("not again on the same head", len(sent) == 5)
+check("not again on the same head", len(sent) == 4)
 
 # replies: only to comments handed to this quest, once each
 check("a reply to a comment it was not given is refused", "no comment" in shepherd.reply(SLUG, "rc99", "x"))
@@ -185,7 +186,7 @@ check("a PR shared by quests keeps the quest it already talks to", shepherd.owne
 check("else the newest live one", shepherd.owners({"rates-old": URL, "rates-fix": URL}, {"prs": {}}) == {URL: "rates-fix"})
 check("archived quests are left out", shepherd.owners({"gone": URL}, {"prs": {}}) == {})
 shepherd.set_mode("off")
-check("off, a pass does nothing", shepherd.once() is not None and len(sent) == 5)
+check("off, a pass does nothing", shepherd.once() is not None and len(sent) == 4)
 shepherd.set_mode("on")
 
 # merged: the PR leaves the watch

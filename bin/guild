@@ -166,6 +166,7 @@ guild shepherd on|off|status|once   PR watch: quest PRs get new comments, confli
 guild shepherd reply <slug> <key> <text>   inside a quest: answer one comment the PR watch handed you
 guild revive [slug]                 bring an active quest's window back after a restart (all of them by default)
 guild opener install|status         the login-session agent that opens war table pages (guild up installs it)
+guild wartable install|uninstall|status   start the war table at login (a launchd agent you install once); an older daemon on the port is replaced
 guild doctor                        check the setup: tools, config, identities, orphans
 guild cost [slug] [--active]        what each quest spent (tokens, replies, time, dollars)
 guild log [slug] [--since 7d] [--repo NAME]
@@ -2179,6 +2180,7 @@ case "${1:-}" in
   qm) shift; cmd_qm "$@" ;;
   machines) shift; python3 "$GUILD_REPO/bin/machines.py" "${@:-list}" ;;
   remote) shift; cmd_remote "$@" ;;
+  wartable) shift; python3 "$GUILD_REPO/bin/wartable.py" agent "${@:-status}" ;;
   prs) shift; python3 "$GUILD_REPO/bin/prs.py" show ;;
   plan) shift; [ "${1:-}" = ready ] || die "usage: guild plan ready \"<one sentence>\" [--shape small|standard|full]  (inside a quest, after writing plan.md)"
         me=$(current_quest); [ -n "$me" ] || die "guild plan ready runs inside a quest"
