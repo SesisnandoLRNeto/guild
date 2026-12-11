@@ -1641,10 +1641,6 @@ $(printf '%s\n' "$problems" | sed 's/^/     - /')
   [ "$state" = working ] && rm -f "$(qdir "$slug")/paused"
   printf '%s\t%s\t%s\n' "$state" "$note" "$(now)" > "$(qdir "$slug")/status"
   event "$slug" "$state" "$note"
-  # What this quest built for the guildmaster joins the review registry (never blocks a done).
-  if [ "$state" = done ]; then
-    python3 "$GUILD_REPO/bin/artifacts.py" register-done "$slug" ${GUILD_NO_WRAPUP:+--no-wrapup} >/dev/null 2>&1 || true
-  fi
   # A housekeeping fix joins the wrap-up of the quest that opened the PR. That page is not
   # reopened: the guildmaster sees it there next time, with the rule changes marked.
   if [ "$state" = done ] && [ -n "$light_why" ] && [ -z "$(wrapup_of "$slug")" ]; then

@@ -47,8 +47,8 @@ e = artifacts.load()[0]
 check("an entry holds every field", all(k in e for k in ("id", "title", "kind", "location", "source", "ticket", "created_at", "status", "status_at", "reason")))
 check("a new entry is pending, with source and ticket", e["status"] == "pending" and e["source"] == "alpha" and e["ticket"] == "ABC-1")
 check("a bad kind is refused", cli("add", "https://x.test/1", "--title", "t", "--kind", "banana")[0] != 0)
-check("a missing file is refused", cli("add", "/no/such/file.md", "--title", "t", "--kind", "report")[0] != 0)
-code, out = cli("add", rep, "--title", "Report: beta", "--kind", "report", "--source", "beta")
+check("a missing file is refused", cli("add", "/no/such/file.md", "--title", "t", "--kind", "doc")[0] != 0)
+code, out = cli("add", rep, "--title", "Report: beta", "--kind", "doc", "--source", "beta")
 rid = out.split()[0]
 check("a file path is stored absolute", code == 0 and artifacts.find(rid)["location"] == os.path.abspath(rep))
 check("adding writes no event", "artifact" not in events())
@@ -76,30 +76,6 @@ ev = events().splitlines()
 check("every status change is an event under its source", any(l.split("\t")[1:3] == ["alpha", "artifact"] and "rejected " + eid in l and "numbers do not match" in l for l in ev)
       and any(l.split("\t")[1:3] == ["alpha", "artifact"] and "approved " + eid in l for l in ev))
 check("a refused reject writes no event", sum(1 for l in ev if "rejected " + eid in l) == 1)
-
-# done hook: a quest folder with findings and report
-q = os.path.join(HOME, "quests", "gamma")
-os.makedirs(os.path.join(q, "boards", "b1"), exist_ok=True)
-json.dump({"id": "b1", "quest": "gamma", "title": "Shipped it", "wrapup": True}, open(os.path.join(q, "boards", "b1", "board.json"), "w"))
-open(os.path.join(q, "findings.md"), "w").write("## Findings\n")
-open(os.path.join(q, "report.md"), "w").write("# r\n")
-check("register-done runs", cli("register-done", "gamma")[0] == 0)
-rows = {x["kind"] + ":" + os.path.basename(x["location"].rstrip("/")): x for x in artifacts.load() if x["source"] == "gamma"}
-check("done registers the wrap-up, findings and report", set(rows) == {"wrapup:b1", "report:findings.md", "report:report.md"})
-cli("register-done", "gamma")
-check("a repeated done adds nothing", len([x for x in artifacts.load() if x["source"] == "gamma"]) == 3)
-before = len(artifacts.load())
-cli("register-done", "gamma", "--no-wrapup")
-check("--no-wrapup leaves the wrap-up out", len(artifacts.load()) == before)
-
-# the day page: one entry per date, an older pending one is closed
-day = os.path.join(HOME, "day.html")
-artifacts.register_day(day, "2026-12-09")
-artifacts.register_day(day, "2026-12-10")
-d9 = artifacts.find(artifacts.make_id(day + "#2026-12-09"))
-d10 = artifacts.find(artifacts.make_id(day + "#2026-12-10"))
-check("the day page is one entry per date", d9 and d10 and d10["status"] == "pending")
-check("an older pending day page is closed", d9["status"] == "closed" and "2026-12-10" in d9["reason"])
 
 # one event is one line, whatever the title or reason holds
 artifacts.add("https://x.test/nl", "two\nlines\ttab", "other", "epsilon")

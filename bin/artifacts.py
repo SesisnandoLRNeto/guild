@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The artifact registry: everything the fleet built for the guildmaster, with a review status.
+"""The artifact registry: what was published for people to read, with a review status.
+Quest output (wrap-ups, findings, reports, plans, boards, the day page) is not an artifact.
 
   artifacts.py                              open the war table page with every pending artifact
   artifacts.py add <url|path> --title T --kind K [--source S] [--ticket KEY]
@@ -23,7 +24,10 @@ import sys
 GUILD_HOME = os.environ.get("GUILD_HOME", os.path.expanduser("~/.guild"))
 STORE = os.path.join(GUILD_HOME, "artifacts.json")
 EVENTS = os.path.join(GUILD_HOME, "events.log")
-KINDS = ("claude-artifact", "doc", "board", "wrapup", "plan", "report", "page", "other")
+KINDS = ("claude-artifact", "doc", "page", "other")
+QUEST_KINDS = ("board", "wrapup", "plan", "report")    # quest output has its own review path: never an artifact
+QUEST_REASON = "quest output, not an artifact"
+DAY_PAGE = re.compile(r"#\d{4}-\d{2}-\d{2}$")
 STATUSES = ("pending", "approved", "closed", "rejected")
 LOCAL_URL = re.compile(r"^https?://127\.0\.0\.1:\d+/")
 
@@ -94,7 +98,8 @@ def quest_ticket(slug):
 def add(location, title, kind, source="", ticket="", check_path=True):
     """Register an artifact. Returns (entry, created). The same location never makes a second entry."""
     if kind not in KINDS:
-        raise ValueError(f"kind must be one of: {', '.join(KINDS)}")
+        why = f"{kind} is quest output, not an artifact; " if kind in QUEST_KINDS else ""
+        raise ValueError(f"{why}kind must be one of: {', '.join(KINDS)}")
     location = str(location).strip()
     if not location:
         raise ValueError("a location (URL or file path) is required")
@@ -141,9 +146,35 @@ def find(eid):
     return next((e for e in load() if e["id"] == eid), None)
 
 
+def is_quest_output(e):
+    """A quest-output kind, or a day page (guild's own page, one per date)."""
+    return e.get("kind") in QUEST_KINDS or (e.get("source") == "guild" and e.get("kind") == "page"
+                                            and bool(DAY_PAGE.search(e.get("location", ""))))
+
+
+def tidy():
+    """Close, once, quest output that earlier versions registered. Writes nothing when there is nothing to close."""
+    if not any(is_quest_output(e) and e.get("status") in ("pending", "approved") for e in load()):
+        return
+    with locked():
+        entries = load()
+        changed = False
+        for e in entries:
+            if is_quest_output(e) and e.get("status") in ("pending", "approved"):
+                e["status"], e["status_at"], e["reason"] = "closed", now(), QUEST_REASON
+                changed = True
+        if changed:
+            save(entries)
+
+
+def visible():
+    tidy()
+    return [e for e in load() if not is_quest_output(e)]
+
+
 def listing(status="pending"):
-    """status: one of STATUSES, or 'all'."""
-    entries = load()
+    """status: one of STATUSES, or 'all'. Quest output never shows."""
+    entries = visible()
     return entries if status == "all" else [e for e in entries if e["status"] == status]
 
 
@@ -153,46 +184,6 @@ def register_quiet(location, title, kind, source, **kw):
         return add(location, title, kind, source, **kw)
     except Exception:
         return None
-
-
-def register_day(path, day):
-    """The day page is one file overwritten each run: one entry per date, older pending ones closed."""
-    try:
-        add(f"{path}#{day}", f"The day {day}", "page", "guild", check_path=False)
-        for e in listing("pending"):
-            if e["source"] == "guild" and e["kind"] == "page" and e["location"].startswith(path + "#") \
-                    and not e["location"].endswith("#" + day):
-                set_status(e["id"], "closed", f"replaced by the day page of {day}")
-    except Exception:
-        pass
-
-
-def register_done(slug, wrapup=True):
-    """A quest reported done: its wrap-up page, scout findings and investigation report join the registry."""
-    qdir = os.path.join(GUILD_HOME, "quests", slug)
-    if wrapup:
-        found = []
-        root = os.path.join(qdir, "boards")
-        for b in os.listdir(root) if os.path.isdir(root) else []:
-            try:
-                with open(os.path.join(root, b, "board.json"), encoding="utf-8") as f:
-                    meta = json.load(f)
-                if meta.get("wrapup"):
-                    found.append((os.path.getmtime(os.path.join(root, b, "board.json")), b, meta.get("title") or b))
-            except (OSError, ValueError):
-                continue
-        if found:
-            _, b, title = max(found)
-            try:
-                with open(os.path.join(GUILD_HOME, ".wartable-port")) as f:
-                    port = int(f.read().strip())
-            except (OSError, ValueError):
-                port = int(os.environ.get("GUILD_BOARD_PORT", "4711"))
-            register_quiet(f"http://127.0.0.1:{port}/b/{slug}/{b}/", f"Wrap-up: {title}", "wrapup", slug)
-    for name, label in (("findings.md", "Findings"), ("report.md", "Report")):
-        path = os.path.join(qdir, name)
-        if os.path.isfile(path):
-            register_quiet(path, f"{label}: {slug}", "report", slug)
 
 
 def file_path(entry):
@@ -221,7 +212,7 @@ def page_data(port, status="pending"):
         x["href"] = f"/artifacts/open/{e['id']}" if not re.match(r"^https?://", loc) else \
             LOCAL_URL.sub(f"http://127.0.0.1:{port}/", loc)   # a wrap-up link survives a port change
         out.append(x)
-    counts = {s: sum(1 for e in load() if e["status"] == s) for s in STATUSES}
+    counts = {s: sum(1 for e in visible() if e["status"] == s) for s in STATUSES}
     return {"items": out, "status": status, "counts": counts}
 
 
@@ -282,9 +273,6 @@ def main(argv):
         except ValueError as err:
             _die(str(err))
         print(f"{e['id']} {e['status']}")
-        return
-    if cmd == "register-done":      # internal: guild status <slug> done
-        register_done(rest[0], "--no-wrapup" not in rest)
         return
     if cmd == "open":
         if not rest:
